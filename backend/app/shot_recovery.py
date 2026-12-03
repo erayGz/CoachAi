@@ -16,14 +16,14 @@ from .shot_detection import (
     has_multiple_balls,
     measure_shot,
 )
-from .shot_vision import FrameObservation, InferenceRegion, ShotVisionError, observe_video
+from .shot_vision import FrameObservation, InferenceRegion, Point, ShotVisionError, observe_video, scout_small_balls
 from .shot_tracking import flight_tracks, track_local_contact
 from .video_processing import VideoTimeline
 
 
 logger = logging.getLogger("uvicorn.error").getChild(__name__)
 FOOT_INDEXES = tuple(index for ankle, _, toe in FEET.values() for index in (ankle, toe))
-RecoveryResult = tuple[list[FrameObservation], ShotContact, ShotMeasurements]
+RecoveryResult = tuple[list[FrameObservation], ShotContact, ShotMeasurements | None]
 
 
 def recover_shot(
@@ -35,7 +35,10 @@ def recover_shot(
         result = _recover_regions(path, timeline, original, regions, seed)
         if result is not None:
             return result
-    return _recover_regions(path, timeline, original, [*_flight_regions(original), *foot_regions], "track")
+    recovered = _recover_regions(path, timeline, original, [*_flight_regions(original), *foot_regions], "track")
+    if recovered is not None:
+        return recovered
+    return _recover_small_ball(path, timeline, original)
 
 
 def _recover_regions(
@@ -102,6 +105,150 @@ def _flight_regions(frames: list[FrameObservation]) -> list[tuple[InferenceRegio
         if len(selected) == 2:
             break
     return selected
+
+
+def _zoom_seeds(frames: list[FrameObservation]) -> list[tuple[float, Point, float]]:
+    proposals = []
+    for index, frame in enumerate(frames[:-1]):
+        for ball in frame.balls:
+            if ball.blurred or ball.radius > 0.035:
+                continue
+            reach = max(ball.radius * 1.6, 0.010)
+            def near_seed(other):
+                return 0.48 <= other.radius / ball.radius <= 2.1 and dist(other.center, ball.center) <= reach
+
+            if any(near_seed(other) for other in frames[index + 1].balls):
+                continue
+            prior = frames[max(0, index - 3):index]
+            stationary_count = sum(any(near_seed(other) for other in sample.balls) for sample in prior)
+            departure = any(
+                0.45 <= other.radius / ball.radius <= 2.2 and reach < dist(other.center, ball.center) <= 0.20
+                and other.confidence >= 0.21
+                for other in frames[index + 1].balls
+            )
+            if stationary_count < 1 and (ball.confidence < 0.22 or index > 3):
+                continue
+            score = ball.confidence + min(stationary_count, 2) * 0.13 + 0.22 * departure
+            proposals.append((score, frame.time + 0.045, ball.center, ball.radius))
+
+    selected = []
+    for _, time, center, radius in sorted(proposals, reverse=True):
+        if any(abs(time - other_time) < 0.48 and dist(center, other) < 0.06 for other_time, other, _ in selected):
+            continue
+        selected.append((time, center, radius))
+        if len(selected) == 4:
+            break
+    return selected
+
+
+def _recover_small_ball(path: str, timeline: VideoTimeline, original: list[FrameObservation]) -> RecoveryResult | None:
+    try:
+        scout = scout_small_balls(path, timeline)
+    except ShotVisionError:
+        logger.info("Small-ball search was unavailable", exc_info=True)
+        return None
+    metadata = timeline.metadata
+    measured: list[tuple[float, RecoveryResult]] = []
+    original_by_index = {frame.index: frame for frame in original}
+    flight_seeds = []
+    for region, when in _flight_regions(original):
+        nearby = [ball for frame in scout if 0 <= when - frame.time <= 0.33 for ball in frame.balls
+                  if dist(region.center, ball.center) <= 0.048 and not ball.blurred]
+        if nearby:
+            ball = min(nearby, key=lambda item: dist(item.center, region.center) - 0.05 * item.confidence)
+            flight_seeds.append((when, ball.center, ball.radius))
+    for when, center, radius in [*flight_seeds, *_zoom_seeds(scout)]:
+        width = min(0.34, max(0.16, radius * 25))
+        crop = InferenceRegion((center[0], center[1] - 0.17 * width), max(0, when - 0.49), when + 0.52,
+                               width_fraction=width, ball_threshold=0.09, keep_crop_coordinates=True)
+        try:
+            frames = observe_video(path, timeline, crop)
+        except ShotVisionError:
+            continue
+        left, top, right, bottom = crop.bounds(metadata.width, metadata.height)
+        edge = max(metadata.width, metadata.height)
+        crop_edge = max(right - left, bottom - top)
+
+        def project(point: Point) -> Point:
+            return ((edge * point[0] - left) / crop_edge, (edge * point[1] - top) / crop_edge)
+
+        ball_position = project(center)
+        full_pose = []
+        for frame in frames:
+            source = original_by_index.get(frame.index)
+            if source is None:
+                full_pose.append(replace(frame, joints=(), person_count=0, alternate_poses=()))
+                continue
+            full_pose.append(replace(frame, joints=(), person_count=source.person_count,
+                                     alternate_poses=tuple(tuple(project(p) if p is not None else None for p in pose)
+                                                           for pose in source.alternate_poses or (source.joints,))))
+
+        for reuse_pose, observations in ((True, full_pose), (False, frames)):
+            observations = _focus_kicker(observations, ball_position, when)
+            try:
+                contact = find_single_contact(observations, recover_flight=True, use_frame_edges=False)
+            except UnscorableShotError:
+                continue
+            timing_gap = abs(contact.time - when)
+            if timing_gap > 0.095 or dist(contact.ball.center, ball_position) > max(0.065, 2.1 * radius / width):
+                continue
+            if not reuse_pose and _feet_overlap_at_ball(observations, contact):
+                contact = replace(contact, foot_verified=False)
+            try:
+                measurements = measure_shot(observations, contact) if contact.foot_verified else None
+            except UnscorableShotError:
+                measurements = None
+            logger.info("Small-ball recovery time=%.3f anchor=%.3f foot_verified=%s", contact.time, when, contact.foot_verified)
+            measured.append((timing_gap, (observations, contact, measurements)))
+            break
+
+    if not measured:
+        return None
+    last = max(result[1].time for _, result in measured)
+    if last - min(result[1].time for _, result in measured) > 0.25 and not has_multiple_balls(original):
+        raise UnscorableShotError("More than one possible strike was detected. Upload a clip with a single shot.")
+    return min((item for item in measured if last - item[1][1].time <= 0.15), key=lambda item: item[0])[1]
+
+
+def _feet_overlap_at_ball(frames: list[FrameObservation], contact: ShotContact) -> bool:
+    reach = contact.ball.radius * 1.55
+    return any(
+        all(any((point := frame.joint(joint)) is not None and dist(point, contact.ball.center) <= reach
+                for joint in (ankle, toe)) for ankle, _, toe in FEET.values())
+        for frame in frames if abs(frame.time - contact.time) <= 0.05
+    )
+
+
+def _focus_kicker(frames: list[FrameObservation], ball: Point, time: float) -> list[FrameObservation]:
+    """Select a nearby continuous pose. Background players can remain in the video."""
+    def choices(frame):
+        for joints in frame.alternate_poses or (frame.joints,):
+            pose = replace(frame, joints=joints)
+            hip = _joint_center(pose, 23, 24)
+            if hip is None:
+                continue
+            distance = min((dist(ball, point) for j in FOOT_INDEXES if (point := pose.joint(j)) is not None), default=1.0)
+            yield distance, hip, pose
+
+    candidates = [(distance + 0.16 * abs(frame.time - time), hip, pose)
+                  for frame in frames if abs(frame.time - time) <= 0.29
+                  for distance, hip, pose in choices(frame) if distance <= 0.18]
+    if not candidates:
+        return frames
+    _, anchor_hip, _ = min(candidates, key=lambda item: item[0])
+    focused = []
+    for frame in frames:
+        options = [(dist(anchor_hip, hip), distance, pose)
+                   for distance, hip, pose in choices(frame) if dist(anchor_hip, hip) <= 0.34]
+        options.sort(key=lambda item: (item[0], item[1]))
+        # Keep an unresolved frame when two people occupy the same contact area.
+        if len(options) > 1 and options[1][1] <= 0.065 and options[0][1] <= 0.065:
+            focused.append(frame)
+        elif options:
+            focused.append(replace(options[0][2], person_count=1, alternate_poses=()))
+        else:
+            focused.append(replace(frame, joints=(), person_count=0, alternate_poses=()))
+    return focused
 
 
 def _competing_feet(frames: list[FrameObservation], contact: ShotContact) -> bool:

@@ -1,7 +1,10 @@
 export type Screen =
   | "splash"
   | "dashboard"
+  | "labs"
+  | "training"
   | "shooting-guide"
+  | "passing"
   | "video-upload"
   | "processing"
   | "results"
@@ -9,6 +12,9 @@ export type Screen =
   | "profile";
 
 export type Navigate = (screen: Screen) => void;
+
+export type PracticePlanId = "wing-finishing" | "shooting-support-foot" | "shooting-posture" | "shooting-finish"
+  | "passing-gate" | "passing-support-foot" | "passing-posture";
 
 export type ScreenProps = {
   go: Navigate;
@@ -115,6 +121,39 @@ export type AnalysisMainFocus =
   | "Shot Action Clarity"
   | "No clear weakness";
 
+export type ShotBallFlight = {
+  sampleCount: number;
+  observedSeconds: number;
+  imageDirectionDegrees: number;
+  projectedTravelBallDiameters: number;
+};
+
+export type PassingTarget = { x: number; y: number; timeSeconds: number };
+
+export type PassingResult = {
+  outcome: "completed_pass" | "target_reached" | "release_verified";
+  kickingFoot: "left" | "right";
+  contactTimeSeconds: number;
+  departureTimeSeconds: number;
+  receptionTimeSeconds?: number;
+  secondPlayerDetected: boolean;
+  targetMarked: boolean;
+  targetArrival: { timeSeconds: number; frameIndex: number } | null;
+  actionAssessment?: "ground_pass_like" | "shot_like" | "uncertain" | null;
+  techniqueScore: number | null;
+  outcomeBonus: number;
+  overallScore: number | null;
+  technicalBreakdown: { label: string; score: number; feedback: string }[];
+  aiCoachFeedback: string;
+  recommendedDrill: string | null;
+};
+
+export type SupportFootPracticeMeasurement = {
+  distanceTorsoLengths: number;
+  kickingFoot: "left" | "right";
+  videoFingerprint: string;
+};
+
 export type ShootingAnalysisResult = {
   id?: string;
   createdAt?: string;
@@ -122,6 +161,9 @@ export type ShootingAnalysisResult = {
   drillName?: string;
   overallScore: number;
   level: AnalysisLevel;
+  techniqueScore?: number;
+  ballOutcomeScore?: number | null;
+  ballFlight?: ShotBallFlight | null;
   detectedShots: number | string;
   totalShots?: number;
   videoQuality: VideoQuality;
@@ -139,9 +181,16 @@ export type ShootingAnalysisResult = {
   drillValidityReport?: DrillValidityReport | null;
   sampledFrames?: SampledFrameInfo[];
   poseAnalysis?: PoseAnalysisSummary | null;
+  supportFootPractice?: SupportFootPracticeMeasurement | null;
 };
 
-export type AnalysisResult = ShootingAnalysisResult;
+type ShootingTechniqueResult = Omit<ShootingAnalysisResult, "overallScore" | "level"> & {
+  overallScore: null;
+  level: null;
+  techniqueScore: number;
+};
+
+export type AnalysisResult = ShootingAnalysisResult | ShootingTechniqueResult;
 
 export type HistoryItem = {
   score: number;
@@ -339,7 +388,7 @@ export type AnalysisSession = {
   completedAt?: string;
   historyItemId?: string;
   savedToHistory: boolean;
-  result?: ShootingAnalysisResult;
+  result?: AnalysisResult;
   rewardSummary?: AnalysisRewardSummary;
   skillRewardSummary?: SkillTreeRewardResult;
 };
@@ -365,11 +414,13 @@ export type VideoValidationResult =
     };
 
 export type AppScreenProps = ScreenProps & {
+  selectedPracticePlan: PracticePlanId | null;
+  onOpenPracticePlan: (id: PracticePlanId) => void;
   selectedVideo: SelectedVideoMetadata | null;
   selectedVideoValidation: VideoValidationResult | null;
   currentAnalysisSession: AnalysisSession | null;
   onVideoValidationChange: (validation: VideoValidationResult | null) => void;
   onClearSelectedVideo: () => void;
   onStartAnalysis: () => void;
-  onCompleteAnalysis: (sessionId: string, result: ShootingAnalysisResult) => void;
+  onCompleteAnalysis: (sessionId: string, result: AnalysisResult) => void;
 };

@@ -1,0 +1,19 @@
+[
+  {
+    "file": "23_freekick.mp4",
+    "contactFrames": [38, 39],
+    "supportFootGapRange": [0.52, 0.68],
+    "referenceNote": "Visual estimate in torso lengths. Use the orange ball before departure and the planted left foot. Align the yard stripe across the two frames."
+  },
+  {
+    "file": "6_freekick.mp4",
+    "contactFrames": [25, 26],
+    "supportFootGapRange": [0.64, 0.83],
+    "referenceNote": "Visual estimate in torso lengths. Measure the gap at frame 25 before the ball becomes blurred."
+  },
+  {
+    "file": "5_penalty4.mp4",
+    "contactFrames": [45, 46],
+    "referenceNote": "The feet overlap at the release. Use the contact interval without a support-foot distance label."
+  }
+]

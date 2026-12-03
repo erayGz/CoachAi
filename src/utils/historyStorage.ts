@@ -421,8 +421,8 @@ export function clearAnalysisHistory() {
 }
 
 export function createAnalysisHistoryItem(session: AnalysisSession): AnalysisHistoryItem {
-  if (!session.result) {
-    throw new Error("Cannot save history without a generated analysis result.");
+  if (!session.result || session.result.overallScore === null) {
+    throw new Error("A complete shot score is required for score history.");
   }
 
   const { result } = session;

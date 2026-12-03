@@ -15,7 +15,7 @@ from fastapi import HTTPException
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app.main import _analyze_video
-from app.models import UploadedFileMetadata
+from app.models import ShootingContactResponse, UploadedFileMetadata
 from app.shot_detection import UnscorableShotError
 from app.video_processing import InvalidVideoError, VideoMetadataExtractionError, extract_video_timeline
 
@@ -101,15 +101,22 @@ def evaluate_clip(row: dict[str, str], root: Path, touches: dict[str, list[int]]
         time, foot = contact.time, contact.foot
         prediction.update(status=exc.status_code, detail=exc.detail)
     else:
-        shot = analysis.shotMeasurements
-        if shot is None:
-            return {**result, "outcome": "error", "detail": "Successful response did not include shot measurements."}
-        time, foot = shot.contactTimeSeconds, shot.kickingFoot
-        prediction.update(
-            status=200, scoring_version=analysis.scoringVersion, score=analysis.overallScore,
-            coverage=[len(analysis.technicalBreakdown), analysis.techniqueMetricsTotal], focus=analysis.mainFocus,
-            breakdown={part.label: part.status for part in analysis.technicalBreakdown}, measurements=shot.model_dump(),
-        )
+        if isinstance(analysis, ShootingContactResponse):
+            time, foot = analysis.contactTimeSeconds, analysis.kickingFoot
+            prediction.update(status=200, detail=analysis.detail, contact_only=True,
+                              ball_flight=analysis.ballFlight.model_dump() if analysis.ballFlight else None)
+        else:
+            shot = analysis.shotMeasurements
+            if shot is None:
+                return {**result, "outcome": "error", "detail": "Successful response did not include shot measurements."}
+            time, foot = shot.contactTimeSeconds, shot.kickingFoot
+            prediction.update(
+                status=200, scoring_version=analysis.scoringVersion, score=analysis.overallScore,
+                technique_score=analysis.techniqueScore, ball_outcome_score=analysis.ballOutcomeScore,
+                ball_flight=analysis.ballFlight.model_dump() if analysis.ballFlight else None,
+                coverage=[len(analysis.technicalBreakdown), analysis.techniqueMetricsTotal], focus=analysis.mainFocus,
+                breakdown={part.label: part.status for part in analysis.technicalBreakdown}, measurements=shot.model_dump(),
+            )
     predicted = nearest_frame(times, time)
     result.update(prediction, predicted_frame=predicted, contact_seconds=round(time, 3), kicking_foot=foot)
     if reference is not None and row["expected"] == "shot":
@@ -124,16 +131,19 @@ def evaluate_clip(row: dict[str, str], root: Path, touches: dict[str, list[int]]
 def summarize(results: list[dict], tolerance: int) -> dict:
     timings = [row for row in results if "frame_offset" in row]
     offsets = [abs(row["frame_offset"]) for row in timings]
-    feet = [row for row in results if row["outcome"] == "detected_shot" and row["expected_foot"]]
+    labeled_feet = [row for row in results if row["outcome"] == "detected_shot" and row["expected_foot"]]
+    feet = [row for row in labeled_feet if row["kicking_foot"] is not None]
     counts = Counter(row["outcome"] for row in results)
     return {"clips": len(results), "detected_shots": counts["detected_shot"], "missed_shots": counts["missed_shot"],
-            "detected_unscorable": sum(row["outcome"] == "detected_shot" and row["status"] == 422 for row in results),
+            "detected_unscorable": sum(row["outcome"] == "detected_shot" and (row["status"] == 422 or row.get("contact_only", False))
+                                       for row in results),
             "false_detections": counts["false_detection"], "true_negatives": counts["true_negative"], "errors": counts["error"],
             "timing_samples": len(timings), "mean_absolute_frame_error": round(mean(offsets), 2) if offsets else None,
             "median_absolute_frame_error": median(offsets) if offsets else None,
             "median_absolute_error_ms": round(median(abs(row["contact_error_ms"]) for row in timings), 1) if timings else None,
             "frame_tolerance": tolerance, "within_tolerance": sum(row["within_tolerance"] for row in timings),
-            "foot_matches": sum(row["kicking_foot"] == row["expected_foot"] for row in feet), "foot_samples": len(feet)}
+            "foot_matches": sum(row["kicking_foot"] == row["expected_foot"] for row in feet), "foot_samples": len(feet),
+            "foot_unverified": len(labeled_feet) - len(feet)}
 
 
 def main() -> int:
@@ -165,7 +175,7 @@ def main() -> int:
     print(json.dumps(summary, indent=2))
     failures = (summary["missed_shots"] + summary["false_detections"]
                 + summary["timing_samples"] - summary["within_tolerance"]
-                + summary["foot_samples"] - summary["foot_matches"])
+                + summary["foot_samples"] - summary["foot_matches"] + summary["foot_unverified"])
     return int(summary["errors"] > 0 or (args.strict and failures > 0))
 
 

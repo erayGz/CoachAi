@@ -1,5 +1,7 @@
 import { Activity, Check, Info, Target, Upload, Zap } from "lucide-react";
 import { FieldGrid, ScoreRing, SubScoreCard } from "../components";
+import { SupportFootPracticeCard } from "../components/SupportFootPracticeCard";
+import { practicePlans, shootingPracticePlan } from "../data/practicePlans";
 import { formatShotAction, shotActionLooksLikely } from "../utils/analysisResult";
 import { getNextTrainingStep, getSkillNodeById } from "../utils/skillTree";
 import { getWeeklyTrainingPlan } from "../utils/trainingPlanStorage";
@@ -26,7 +28,7 @@ import type {
   WeeklyTrainingTask,
 } from "../types";
 
-export function ResultsScreen({ go, currentAnalysisSession }: AppScreenProps) {
+export function ResultsScreen({ go, currentAnalysisSession, onClearSelectedVideo, onOpenPracticePlan }: AppScreenProps) {
   const result = currentAnalysisSession?.result;
 
   if (currentAnalysisSession?.status !== "completed" || !result) {
@@ -39,8 +41,12 @@ export function ResultsScreen({ go, currentAnalysisSession }: AppScreenProps) {
   const metricCount = result.technicalBreakdown.length;
   const totalMetrics = result.techniqueMetricsTotal;
   const isPartial = totalMetrics != null && metricCount < totalMetrics;
-  const scoreLabel = isLimitedPreview ? "Preview Score" : isPartial ? "Partial Score" : "Overall Score";
+  const scoreLabel = result.overallScore === null ? "Technique Preview"
+    : isLimitedPreview ? "Preview Score" : isPartial ? "Partial Score" : "Overall Score";
+  const shownScore = result.overallScore ?? result.techniqueScore;
+  const ballFlight = result.ballFlight;
   const weeklyPlan = getWeeklyTrainingPlan();
+  const practicePlan = shootingPracticePlan(result.mainFocus);
 
   return (
     <div className="flex flex-col h-full">
@@ -52,16 +58,22 @@ export function ResultsScreen({ go, currentAnalysisSession }: AppScreenProps) {
           <h1 className="text-[22px] font-black uppercase" style={{ fontFamily: "'Barlow Condensed', sans-serif", color: G.white }}>
             Analysis Results
           </h1>
-          <div className="flex items-center gap-1.5 mt-1">
-            <Check size={11} color={G.green} strokeWidth={3} />
-            <span className="text-[10px] font-bold tracking-wide uppercase" style={{ color: G.green }}>
-              Saved to History
-            </span>
-          </div>
+          {currentAnalysisSession.savedToHistory && (
+            <div className="flex items-center gap-1.5 mt-1">
+              <Check size={11} color={G.green} strokeWidth={3} />
+              <span className="text-[10px] font-bold tracking-wide uppercase" style={{ color: G.green }}>
+                Saved to History
+              </span>
+            </div>
+          )}
         </div>
       </div>
 
       <div className="coachai-scroll-content flex-1 overflow-y-auto px-5 space-y-4" style={{ scrollbarWidth: "none" }}>
+        <SupportFootPracticeCard measurement={result.supportFootPractice ?? null} onUpload={() => {
+          onClearSelectedVideo();
+          go("video-upload");
+        }} />
         <div
           className="relative rounded-2xl overflow-hidden p-5"
           style={{
@@ -75,10 +87,10 @@ export function ResultsScreen({ go, currentAnalysisSession }: AppScreenProps) {
               <p className="text-[10px] tracking-widest uppercase mb-1" style={{ color: G.muted }}>
                 {scoreLabel}
               </p>
-              <ScoreRing score={result.overallScore} size={130} />
+              <ScoreRing score={shownScore} size={130} />
             </div>
             <div className="flex-1 grid grid-cols-2 gap-2">
-              {isPartial ? (
+              {isPartial || result.level === null ? (
                 <SummaryBadge label="Coverage" value={`${metricCount}/${totalMetrics} metrics`} color={G.muted} />
               ) : (
                 <SummaryBadge label="Level" value={result.level} color={getLevelColor(result.level)} />
@@ -92,10 +104,17 @@ export function ResultsScreen({ go, currentAnalysisSession }: AppScreenProps) {
               <SummaryBadge label="Reliability" value={result.analysisReliability} color={getReliabilityColor(result.analysisReliability)} />
             </div>
           </div>
+          {(result.overallScore === null || ballFlight) && (
+            <div className="relative mt-4 flex flex-wrap gap-2">
+              <SummaryBadge label="Ball Flight" color={ballFlight ? G.green : G.muted}
+                value={ballFlight ? `${ballFlight.sampleCount} frames · ${ballFlight.observedSeconds.toFixed(2)}s` : "Limited view"} />
+              {result.overallScore === null && <SummaryBadge label="Goal Outcome" value="Unverified" color={G.muted} />}
+            </div>
+          )}
         </div>
 
-        {currentAnalysisSession.rewardSummary && <ProgressEarnedCard rewardSummary={currentAnalysisSession.rewardSummary} result={result} />}
-        {currentAnalysisSession.skillRewardSummary && (
+        {result.overallScore !== null && currentAnalysisSession.rewardSummary && <ProgressEarnedCard rewardSummary={currentAnalysisSession.rewardSummary} result={result} />}
+        {result.overallScore !== null && currentAnalysisSession.skillRewardSummary && (
           <SkillProgressCard skillRewardSummary={currentAnalysisSession.skillRewardSummary} result={result} weeklyPlan={weeklyPlan} />
         )}
 
@@ -157,6 +176,14 @@ export function ResultsScreen({ go, currentAnalysisSession }: AppScreenProps) {
           <p className="text-[13px] leading-[1.65]" style={{ color: "#D4F5DC", fontFamily: "'DM Sans', sans-serif" }}>
             {result.aiCoachFeedback}
           </p>
+          {!isLimitedPreview && (
+            <div className="mt-3 flex flex-wrap gap-2">
+              <button type="button" className="rounded-lg px-3 py-2 text-xs font-bold" style={{ background: G.card, color: G.green }}
+                onClick={() => onOpenPracticePlan(practicePlan)}>{practicePlans[practicePlan].title}</button>
+              {practicePlan !== "wing-finishing" && <button type="button" className="rounded-lg px-3 py-2 text-xs font-bold"
+                style={{ background: G.card, color: G.green }} onClick={() => onOpenPracticePlan("wing-finishing")}>Practice shot placement</button>}
+            </div>
+          )}
           <div className="mt-3 pt-3 flex items-center gap-2" style={{ borderTop: `1px solid ${G.greenBorder}` }}>
             <Info size={12} color={G.green} opacity={0.6} />
             <p className="text-[10px]" style={{ color: `${G.green}88` }}>
@@ -173,23 +200,12 @@ export function ResultsScreen({ go, currentAnalysisSession }: AppScreenProps) {
                 <p className="text-[11px] font-black tracking-widest uppercase" style={{ color: G.muted }}>
                   Recommended Training
                 </p>
-                <p className="text-[10px] mt-0.5" style={{ color: G.green }}>
-                  7-day mini plan preview
-                </p>
               </div>
             </div>
             <div className="divide-y" style={{ borderColor: G.border }}>
               {result.recommendedTraining.map((drill, index) => (
                 <PlanDay key={`${drill.name}-${index}`} drill={drill} day={index + 1} />
               ))}
-            </div>
-            <div className="px-4 py-3" style={{ borderTop: `1px solid ${G.border}` }}>
-              <button
-                className="w-full py-3 rounded-xl text-[13px] font-black tracking-wide uppercase transition-all active:scale-[0.98]"
-                style={{ background: G.card2, color: G.green, border: `1px solid ${G.greenBorder}`, fontFamily: "'Barlow Condensed', sans-serif" }}
-              >
-                Start 7-Day Plan
-              </button>
             </div>
           </div>
         )}

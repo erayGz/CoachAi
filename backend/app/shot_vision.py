@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from contextlib import ExitStack
 from dataclasses import dataclass, replace
-from math import dist, isfinite
+from math import ceil, dist, isfinite
 
 import cv2
 
@@ -56,6 +56,7 @@ class InferenceRegion:
     width_fraction: float = 0.48
     ball_threshold: float = 0.25
     track_motion: bool = False
+    keep_crop_coordinates: bool = False
 
     def bounds(self, width: int, height: int) -> tuple[int, int, int, int]:
         edge = max(width, height)
@@ -127,6 +128,9 @@ def observe_video(
                 if edge > MAX_INFERENCE_EDGE:
                     scale = MAX_INFERENCE_EDGE / edge
                     frame = cv2.resize(frame, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
+                if region is not None and region.keep_crop_coordinates and edge < 320:
+                    scale = 320 / edge
+                    frame = cv2.resize(frame, None, fx=scale, fy=scale, interpolation=cv2.INTER_LINEAR)
                 rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
                 image = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb)
                 poses = landmarker.detect_for_video(image, timestamp).pose_landmarks
@@ -137,7 +141,7 @@ def observe_video(
                     if previous_gray is not None:
                         observed = replace(observed, balls=(*observed.balls, *_motion_candidates(previous_gray, gray)))
                     previous_gray = gray
-                if region is not None:
+                if region is not None and not region.keep_crop_coordinates:
                     observed = _restore_frame_coordinates(observed, left, top, max(right - left, bottom - top),
                                                           full_width, full_height)
                 observations.append(observed)
@@ -149,6 +153,67 @@ def observe_video(
         raise ShotVisionError("OpenCV or MediaPipe could not complete inference.") from exc
     finally:
         capture.release()
+
+
+def scout_small_balls(video_path: str, timeline: VideoTimeline) -> list[FrameObservation]:
+    """Find ball candidates in overlapping crops before retrying pose at a useful scale."""
+    capture = cv2.VideoCapture(video_path)
+    try:
+        if not capture.isOpened():
+            raise ShotVisionError("OpenCV could not reopen the video.")
+        import mediapipe as mp
+
+        vision = mp.tasks.vision
+        options = vision.ObjectDetectorOptions(
+            base_options=mp.tasks.BaseOptions(model_asset_path=str(BALL_MODEL_PATH)),
+            running_mode=vision.RunningMode.IMAGE,
+            score_threshold=0.14,
+            max_results=3,
+            category_allowlist=["sports ball"],
+        )
+        frames = []
+        next_time = 0.0
+        with vision.ObjectDetector.create_from_options(options) as detector:
+            for index, time in enumerate(timeline.frame_times):
+                if not capture.grab():
+                    break
+                if time + 1e-9 < next_time:
+                    continue
+                next_time = time + 0.115
+                readable, frame = capture.retrieve()
+                if not readable:
+                    break
+                height, width = frame.shape[:2]
+                edge = max(width, height)
+                candidates = []
+                for left, top, right, bottom in _scout_tiles(width, height):
+                    crop = frame[top:bottom, left:right]
+                    rgb = cv2.cvtColor(crop, cv2.COLOR_BGR2RGB)
+                    image = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb)
+                    detections = detector.detect(image).detections
+                    observed = _observe_frame(index, time, crop.shape[:2], (), detections)
+                    restored = _restore_frame_coordinates(observed, left, top, max(crop.shape[:2]), width, height)
+                    candidates.extend(restored.balls)
+                distinct = []
+                for ball in sorted(candidates, key=lambda ball: -ball.confidence):
+                    if all(dist(ball.center, item.center) > max(ball.radius, item.radius) for item in distinct):
+                        distinct.append(ball)
+                frames.append(FrameObservation(index, time, (), tuple(distinct), image_size=(width / edge, height / edge)))
+        return frames
+    except (ImportError, AttributeError, OSError, RuntimeError, ValueError, cv2.error) as exc:
+        raise ShotVisionError("Local ball search could not complete inference.") from exc
+    finally:
+        capture.release()
+
+
+def _scout_tiles(width: int, height: int):
+    side = max(1, round(0.30 * max(width, height)))
+    crop_width, crop_height = min(width, side), min(height, side)
+    horizontal = max(1, ceil((width - crop_width) / (0.84 * crop_width)))
+    vertical = max(1, ceil((height - crop_height) / (0.84 * crop_height)))
+    for top in sorted({round(index * (height - crop_height) / vertical) for index in range(vertical + 1)}):
+        for left in sorted({round(index * (width - crop_width) / horizontal) for index in range(horizontal + 1)}):
+            yield left, top, left + crop_width, top + crop_height
 
 
 def _motion_candidates(previous, current) -> tuple[Ball, ...]:

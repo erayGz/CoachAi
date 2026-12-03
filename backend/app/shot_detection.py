@@ -4,7 +4,7 @@ from bisect import bisect_left, bisect_right
 from dataclasses import dataclass, replace
 from math import atan2, degrees, dist, isfinite
 from statistics import median
-from typing import Literal
+from typing import Literal, NamedTuple
 
 from .models import ShotMeasurements
 from .shot_vision import Ball, FrameObservation, Point
@@ -33,19 +33,24 @@ class ShotContact:
     ball: Ball
     direction: Point
     evidence: Evidence = "tracked"
+    foot_verified: bool = True
+    outgoing_ball: tuple[tuple[float, Ball], ...] = ()
 
     @property
     def limited_ball_track(self) -> bool:
         return self.evidence != "tracked"
 
 
-def find_single_contact(frames: list[FrameObservation], *, recover_flight: bool = False) -> ShotContact:
+def find_single_contact(
+    frames: list[FrameObservation], *, recover_flight: bool = False, use_frame_edges: bool = True,
+) -> ShotContact:
     if not any(frame.balls for frame in frames):
         raise UnscorableShotError("The ball was not detected. Keep it clearly visible around the strike.")
 
     times = [frame.time for frame in frames]
     contacts: list[tuple[float, ShotContact]] = []
     motion_found = False
+    control_found = False
     for index, frame in enumerate(frames):
         preceding = frames[bisect_left(times, frame.time - 0.22, 0, index):index]
         following = frames[index + 1:bisect_right(times, frame.time + 0.44, index + 1)]
@@ -56,26 +61,33 @@ def find_single_contact(frames: list[FrameObservation], *, recover_flight: bool 
             if velocity is None:
                 continue
             spare_balls = [other for other in frame.balls if other is not ball]
-            flight = _find_flight(frame, ball, velocity, spare_balls, following)
-            if flight is None and recover_flight:
-                flight = _recovered_flight(frame, ball, velocity, spare_balls, following)
-            if flight is None:
+            flight = _flight_from_contact(frame, ball, velocity, spare_balls, following, recover_flight=recover_flight)
+            if flight is None and use_frame_edges:
                 flight = _edge_disappearance(frame, ball, velocity, following)
             if flight is None:
                 continue
 
             motion_found = True
-            start, end, contact_ball, direction, evidence = flight
+            start, end, _, _, evidence, _ = flight
+            if evidence == "short-flight" and not use_frame_edges:
+                continue
             left = bisect_left(times, start - 0.08)
             right = bisect_right(times, end + 0.08)
             contact_frames = frames[left:right]
-            contact = _closest_foot(contact_frames, start, end, contact_ball, direction, evidence)
-            if contact is None and recover_flight and evidence == "occluded":
-                contact = _unique_foot_crossing(contact_frames, start, end, contact_ball, direction)
+            contact = _contact_for_flight(contact_frames, flight, recover_flight=recover_flight)
             if contact is not None:
-                contacts.append(contact)
+                if _ball_stays_with_foot(following, contact[1]):
+                    control_found = True
+                else:
+                    cost, hit = contact
+                    contacts.append((cost, hit))
 
     if not contacts:
+        if control_found:
+            raise UnscorableShotError(
+                "The ball stayed close to the kicking foot after contact. Upload a clip with a clear shot.",
+                recoverable=False,
+            )
         if motion_found:
             raise UnscorableShotError("The ball moved, but CoachAI could not verify which foot made contact. Keep both feet and the ball clear around the kick.")
         raise UnscorableShotError("CoachAI could not verify how the ball moved at the kick. Keep the ball visible just before and after contact.")
@@ -95,6 +107,36 @@ def find_single_contact(frames: list[FrameObservation], *, recover_flight: bool 
     if sum(frame.person_count > 1 for frame in frames if abs(frame.time - contact.time) <= 0.25) >= 2:
         raise UnscorableShotError("More than one player is visible around the strike. Record one player in frame.", recoverable=False)
     return contact
+
+
+def _ball_stays_with_foot(frames: list[FrameObservation], contact: ShotContact) -> bool:
+    """Recognize a touch where the same foot keeps moving alongside the ball."""
+    ankle, _, toe = FEET[contact.foot]
+    previous = None
+    radius = contact.ball.radius
+    for frame in frames:
+        elapsed = frame.time - contact.time
+        if not 0.065 <= elapsed <= 0.20:
+            continue
+        foot = _joint_center(frame, ankle, toe)
+        if foot is None:
+            continue
+        outgoing = [ball for ball in frame.balls if not ball.motion_only and not ball.blurred
+                    and _similar_ball_size(contact.ball, ball)
+                    and _dot(_offset(ball.center, contact.ball.center), contact.direction) > 0.60 * radius]
+        if not outgoing:
+            continue
+        ball = min(outgoing, key=lambda item: dist(item.center, foot))
+        if dist(ball.center, foot) > 1.65 * radius or abs(ball.center[1] - contact.ball.center[1]) > radius:
+            return False
+        if previous is not None:
+            time, old_ball, old_foot = previous
+            ball_step = _dot(_offset(ball.center, old_ball), contact.direction)
+            foot_step = _dot(_offset(foot, old_foot), contact.direction)
+            if frame.time - time <= 0.08 and ball_step >= 0.20 * radius and foot_step >= 0.70 * ball_step:
+                return True
+        previous = frame.time, ball.center, foot
+    return False
 
 
 def has_multiple_balls(frames: list[FrameObservation]) -> bool:
@@ -127,7 +169,36 @@ def _approach_velocity(
     return velocity
 
 
-Flight = tuple[float, float, Ball, Point, Evidence]
+class Flight(NamedTuple):
+    start: float
+    end: float
+    ball: Ball
+    direction: Point
+    evidence: Evidence
+    outgoing: tuple[tuple[float, Ball], ...] = ()
+
+
+def _flight_from_contact(
+    frame: FrameObservation, ball: Ball, velocity: Point, spares: list[Ball], following: list[FrameObservation],
+    *, recover_flight: bool,
+) -> Flight | None:
+    flight = _find_flight(frame, ball, velocity, spares, following)
+    if flight is None and recover_flight:
+        return _recovered_flight(frame, ball, velocity, spares, following)
+    return flight
+
+
+def _contact_for_flight(
+    frames: list[FrameObservation], flight: Flight, *, recover_flight: bool,
+) -> tuple[float, ShotContact] | None:
+    start, end, ball, direction, evidence, outgoing = flight
+    kick = _closest_foot(frames, start, end, ball, direction, evidence)
+    if kick is None and recover_flight and evidence == "occluded":
+        kick = _unique_foot_crossing(frames, start, end, ball, direction)
+    if kick is None:
+        return None
+    cost, contact = kick
+    return cost, replace(contact, outgoing_ball=outgoing)
 
 
 def _find_flight(
@@ -160,7 +231,8 @@ def _find_flight(
                         direction = _confirmed_direction(ball, first, second)
                         if direction is not None and _dot(_offset(first.center, expected), direction) >= max(1.1 * ball.radius, 0.008):
                             moved_ball = replace(ball, center=_project(ball.center, velocity, gap / 2))
-                            return anchor.time, frame.time, moved_ball, direction, "tracked"
+                            return Flight(anchor.time, frame.time, moved_ball, direction, "tracked",
+                                          ((frame.time, first), (next_frame.time, second)))
 
             if gap <= MAX_TRACK_GAP and direction is None:
                 later = following[index + 1:index + 3]
@@ -170,7 +242,7 @@ def _find_flight(
                 ):
                     direction = _exiting_direction(ball, first, frame.image_size, gap, later[-1].time - frame.time)
                     if direction is not None and _dot(_offset(first.center, expected), direction) >= max(1.1 * ball.radius, 0.008):
-                        return anchor.time, frame.time, ball, direction, "short-flight"
+                        return Flight(anchor.time, frame.time, ball, direction, "short-flight", ((frame.time, first),))
 
         if relevant:
             return None
@@ -233,7 +305,9 @@ def _recovered_flight(
                     ):
                         continue
                     center = _project(ball.center, velocity, contact_time - anchor.time)
-                    return max(anchor.time, contact_time - 0.025), contact_time + 0.025, replace(ball, center=center), direction, "occluded"
+                    return Flight(max(anchor.time, contact_time - 0.025), contact_time + 0.025,
+                                  replace(ball, center=center), direction, "occluded",
+                                  ((first_time, first), (second_time, second), (third_time, third)))
     return None
 
 
@@ -266,7 +340,8 @@ def _bridge_contact(
     if dist(contact_center, _project(first.center, flight_velocity, -backtrack)) > max(ball.radius, 0.018):
         return None
     direction = _scale(travel, 1 / displacement)
-    return when - 0.018, when + 0.018, replace(ball, center=contact_center), direction, "occluded"
+    return Flight(when - 0.018, when + 0.018, replace(ball, center=contact_center), direction, "occluded",
+                  ((first_frame.time, first), (second_frame.time, second)))
 
 
 def _edge_disappearance(
@@ -288,7 +363,7 @@ def _edge_disappearance(
     )
     if edge_distance > margin or _dot(velocity, direction) > 0.35:
         return None
-    return anchor.time, anchor.time + 0.05, ball, direction, "edge-disappearance"
+    return Flight(anchor.time, anchor.time + 0.05, ball, direction, "edge-disappearance")
 
 
 def _similar_ball_size(reference: Ball, other: Ball) -> bool:
@@ -342,18 +417,57 @@ def measure_shot(frames: list[FrameObservation], contact: ShotContact) -> ShotMe
     plant_distance = dist(support_point, ball_ground) / torso_length if support_point is not None else None
 
     follow_through = None
-    if not contact.limited_ball_track:
+    if contact.evidence in ("tracked", "short-flight"):
         follow_through = _measure_follow_through(frames, contact, hip, torso_length)
     if plant_distance is None and follow_through is None:
         raise UnscorableShotError("CoachAI needs a clearer view of both feet and the ball around the kick.", contact=contact)
 
+    swing = _measure_pre_contact_swing(frames, contact, hip, torso_length)
     return ShotMeasurements(
         contactTimeSeconds=round(contact.time, 3),
         kickingFoot=contact.foot,
         plantFootDistanceTorsoLengths=round(plant_distance, 3) if plant_distance is not None else None,
         torsoTiltDegrees=round(tilt, 1),
         followThroughTorsoLengths=round(follow_through, 3) if follow_through is not None else None,
+        preContactSwingTorsoLengths=round(swing, 3) if swing is not None else None,
     )
+
+
+def has_continuous_contact_pose(frames: list[FrameObservation], contact: ShotContact) -> bool:
+    hip = _joint_center(contact.frame, 23, 24)
+    shoulder = _joint_center(contact.frame, 11, 12)
+    if hip is None or shoulder is None:
+        return False
+
+    torso_length = dist(hip, shoulder)
+    nearby = [(frame.time, center) for frame in frames
+              if abs(frame.time - contact.time) <= 0.13
+              and (center := _joint_center(frame, 23, 24)) is not None]
+    if len(nearby) < 3 or not nearby[0][0] < contact.time < nearby[-1][0]:
+        return False
+
+    # A displacement of a full torso between adjacent poses indicates a cut or a broken track.
+    return all(next_time - time <= 0.10 and dist(center, next_center) < torso_length
+               for (time, center), (next_time, next_center) in zip(nearby, nearby[1:]))
+
+
+def _measure_pre_contact_swing(frames: list[FrameObservation], contact: ShotContact, hip: Point,
+                               torso_length: float) -> float | None:
+    ankle = FEET[contact.foot][0]
+    at_contact = contact.frame.joint(ankle)
+    if at_contact is None:
+        return None
+    earlier = [
+        _offset(point, earlier_hip)
+        for frame in frames if 0.06 <= contact.time - frame.time <= 0.24
+        if (earlier_hip := _joint_center(frame, 23, 24)) is not None
+        if (point := frame.joint(ankle)) is not None
+    ]
+    if len(earlier) < 3:
+        return None
+    # A median resists a single unstable pose landmark. This is a screen-plane observation.
+    position = tuple(median(axis) for axis in zip(*earlier))
+    return dist(position, _offset(at_contact, hip)) / torso_length
 
 
 def _closest_foot(
@@ -497,8 +611,8 @@ def _measure_follow_through(
             continue
         foot, frame_hip = frame.joint(ankle), _joint_center(frame, 23, 24)
         if foot is not None and frame_hip is not None:
-            relative_motion = _offset(_offset(foot, frame_hip), initial)
-            movement.append((frame.time, _dot(relative_motion, contact.direction) / torso_length))
+            relative_foot = _offset(foot, frame_hip)
+            movement.append((frame.time, dist(relative_foot, initial) / torso_length))
 
     if len(movement) < 3 or movement[-1][0] - movement[0][0] < 0.06:
         return None

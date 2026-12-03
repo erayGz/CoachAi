@@ -8,6 +8,7 @@ samples/**/*.mov
 samples/**/*.avi
 samples/**/*.mkv
 samples/**/*.webm
+samples/**/*.ogv
 !samples/README.md
 !samples/metadata.csv
 !samples/**/.gitkeep

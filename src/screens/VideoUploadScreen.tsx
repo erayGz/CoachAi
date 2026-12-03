@@ -1,4 +1,4 @@
-import { useRef, useState, type ChangeEvent, type MouseEvent } from "react";
+import { useRef, useState, type ChangeEvent, type MouseEvent, type ReactNode } from "react";
 import { AlertTriangle, Camera, Check, RefreshCw, Trash2, Upload } from "lucide-react";
 import { FieldGrid, Header } from "../components";
 import { formatVideoDuration, formatVideoSize, SHOOTING_VIDEO_DURATION_LABEL, validateShootingVideo } from "../utils/video";
@@ -11,19 +11,28 @@ const checklist = [
   "Ball visible around the strike",
 ];
 
+const passingChecklist = [
+  "One short ground-pass attempt",
+  "Keep the passer, both feet, and the ball visible",
+  "Include the receiver or target if you want to check the outcome",
+];
+
 export function VideoUploadScreen({
   go,
   selectedVideoValidation,
   onVideoValidationChange,
   onClearSelectedVideo,
   onStartAnalysis,
-}: AppScreenProps) {
+  drill = "shooting",
+  extra,
+}: AppScreenProps & { drill?: "shooting" | "passing"; extra?: ReactNode }) {
   const galleryInputRef = useRef<HTMLInputElement>(null);
   const cameraInputRef = useRef<HTMLInputElement>(null);
   const [isReadingVideo, setIsReadingVideo] = useState(false);
 
   const metadata = selectedVideoValidation?.metadata ?? null;
   const isValidVideo = selectedVideoValidation?.isValid ?? false;
+  const isPassing = drill === "passing";
 
   async function handleFileChange(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
@@ -59,7 +68,8 @@ export function VideoUploadScreen({
 
   return (
     <div className="flex flex-col h-full">
-      <Header title="Upload Video" sub="Single-shot analysis" onBack={() => go("shooting-guide")} />
+      <Header title="Upload Video" sub={isPassing ? "Passing analysis" : "Single-shot analysis"}
+        onBack={() => go(isPassing ? "labs" : "shooting-guide")} />
       <div className="coachai-scroll-content flex-1 overflow-y-auto px-5 space-y-4" style={{ scrollbarWidth: "none" }}>
         <input ref={galleryInputRef} type="file" accept="video/*" className="hidden" onChange={handleFileChange} />
         <input ref={cameraInputRef} type="file" accept="video/*" capture="environment" className="hidden" onChange={handleFileChange} />
@@ -130,9 +140,11 @@ export function VideoUploadScreen({
                   <Upload size={24} color={G.muted} />
                 </div>
                 <p className="text-[13px] font-semibold" style={{ color: G.white }}>Tap to select video</p>
-                <p className="text-[11px]" style={{ color: G.muted }}>Video files only · {SHOOTING_VIDEO_DURATION_LABEL}</p>
+                <p className="text-[11px]" style={{ color: G.muted }}>
+                  {isPassing ? "MP4 recommended" : "Video files only"} · {SHOOTING_VIDEO_DURATION_LABEL}
+                </p>
                 <p className="text-[10px] max-w-[240px] leading-relaxed" style={{ color: G.muted }}>
-                  Choose a short shooting clip for the AI technique analysis preview.
+                  {isPassing ? "Choose a short clip of your ground pass." : "Choose a short shooting clip for the AI technique analysis preview."}
                 </p>
               </>
             )}
@@ -163,7 +175,7 @@ export function VideoUploadScreen({
           <p className="text-[10px] font-black tracking-widest uppercase mb-3" style={{ color: G.muted }}>
             Pre-upload Checklist
           </p>
-          {checklist.map((item) => (
+          {(isPassing ? passingChecklist : checklist).map((item) => (
             <div key={item} className="flex items-center gap-3">
               <div
                 className="w-4 h-4 rounded-full flex items-center justify-center flex-shrink-0 transition-all"
@@ -182,9 +194,10 @@ export function VideoUploadScreen({
         </div>
 
         {selectedVideoValidation?.message && <UploadError title="Upload issue" detail={selectedVideoValidation.message} />}
+        {isValidVideo && extra}
 
         <button
-          disabled={!isValidVideo}
+          disabled={!isValidVideo || isReadingVideo}
           onClick={onStartAnalysis}
           className="w-full py-[17px] rounded-2xl font-black text-[16px] tracking-[0.1em] uppercase transition-all active:scale-[0.97]"
           style={{

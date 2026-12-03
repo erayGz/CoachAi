@@ -4,7 +4,6 @@ from uuid import uuid4
 from .shot_detection import Evidence
 
 from .models import (
-    AnalysisLevel,
     AnalysisMainFocus,
     DrillValidityCheck,
     DrillValidityReport,
@@ -12,6 +11,7 @@ from .models import (
     SampledFrameInfo,
     ShootingAnalysisCategory,
     ShootingAnalysisResponse,
+    ShotBallFlight,
     ShotMeasurements,
     TechnicalBreakdownItem,
     TrainingPlanItem,
@@ -46,6 +46,7 @@ def build_shooting_report(
     measurements: ShotMeasurements,
     *,
     evidence: Evidence = "tracked",
+    ball_flight: ShotBallFlight | None = None,
 ) -> ShootingAnalysisResponse:
     breakdown, findings = _score_measurements(measurements)
     weakest = min(breakdown, key=lambda item: item.score)
@@ -58,12 +59,12 @@ def build_shooting_report(
         guidance, drill = ADVICE[weakest.label]
         description = f"{findings[weakest.label]} {guidance}"
         training = [drill]
-    overall_score = round(sum(item.score for item in breakdown) / len(breakdown))
+    technique_score = round(sum(item.score for item in breakdown) / len(breakdown))
     partial = len(breakdown) < len(ADVICE)
 
     warnings = list(quality.warnings)
     if partial:
-        warnings.append(f"Partial assessment. The score is based on {len(breakdown)} of {len(ADVICE)} technique metrics.")
+        warnings.append(f"Partial assessment. The technique score uses {len(breakdown)} of {len(ADVICE)} metrics.")
     limited_ball_track = evidence != "tracked"
     ball_explanation = {
         "tracked": "The visible ball moved away immediately afterwards.",
@@ -72,7 +73,7 @@ def build_shooting_report(
         "edge-disappearance": "Contact was estimated from the foot movement as the ball disappeared at the frame edge.",
     }[evidence]
     if limited_ball_track:
-        warnings.append(f"{ball_explanation} The follow-through was left out of the score.")
+        warnings.append(ball_explanation)
     elif partial:
         warnings.append("One technique metric was obscured and has been omitted from the score.")
     if pose.poseQuality != "Good":
@@ -82,7 +83,12 @@ def build_shooting_report(
     quality = quality.model_copy(update={"reliability": reliability, "warnings": warnings})
 
     contact_summary = f"Estimated {measurements.kickingFoot}-foot contact at {measurements.contactTimeSeconds:.2f}s."
-    scope = f"The score covers {len(breakdown)} of {len(ADVICE)} technique metrics. " if partial else ""
+    scope = f"The technique score covers {len(breakdown)} of {len(ADVICE)} metrics. "
+    swing = measurements.preContactSwingTorsoLengths
+    preparation = f"The kicking ankle moved {swing:.2f} torso lengths from its earlier position to contact in this view. " if swing is not None else ""
+    flight = (f"The outgoing ball was tracked in {ball_flight.sampleCount} frames over "
+              f"{ball_flight.observedSeconds:.2f} seconds. " if ball_flight is not None else
+              "The visible ball track was too short or ambiguous to measure. ")
     validity = DrillValidityReport(
         status="Valid",
         confidence="Medium",
@@ -99,8 +105,8 @@ def build_shooting_report(
         createdAt=datetime.now(timezone.utc),
         moduleName="Football · Shooting Lab",
         drillName="Shooting Analysis",
-        overallScore=overall_score,
-        level=_level(overall_score),
+        techniqueScore=technique_score,
+        ballFlight=ball_flight,
         detectedShots="Likely",
         videoQuality=quality.quality,
         analysisReliability=reliability,
@@ -109,7 +115,7 @@ def build_shooting_report(
         mainFocusDescription=description,
         technicalBreakdown=breakdown,
         techniqueMetricsTotal=len(ADVICE),
-        aiCoachFeedback=f"{contact_summary} {scope}{' '.join(findings.values())} {guidance}",
+        aiCoachFeedback=f"{contact_summary} {scope}{preparation}{flight}{' '.join(findings.values())} {guidance} Goal outcome is unverified.",
         recommendedTraining=training,
         uploadedFile=uploaded_file,
         videoMetadata=metadata,
@@ -118,7 +124,7 @@ def build_shooting_report(
         sampledFrames=sampled_frames,
         poseAnalysis=pose,
         shotMeasurements=measurements,
-        scoringVersion="shooting-2d-v1",
+        scoringVersion="shooting-technique-v3-preview",
     )
 
 
@@ -153,18 +159,6 @@ def _score_measurements(
     finish = measurements.followThroughTorsoLengths
     if finish is not None:
         add("Follow-through", 100 * finish / 0.45,
-            f"The kicking ankle moved {finish:+.2f} torso lengths along the ball's projected direction after contact.")
+            f"The kicking ankle moved {finish:.2f} torso lengths relative to the hips after contact in this view.")
 
     return breakdown, findings
-
-
-def _level(score: int) -> AnalysisLevel:
-    if score <= 39:
-        return "Beginner"
-    if score <= 64:
-        return "Developing"
-    if score <= 82:
-        return "Intermediate"
-    if score <= 89:
-        return "Advanced"
-    return "Elite"

@@ -1,7 +1,8 @@
 from collections.abc import Iterator
 from dataclasses import dataclass, replace
-from math import dist
+from math import atan2, degrees, dist
 
+from .models import ShotBallFlight
 from .shot_detection import (
     ShotContact, _closest_foot, _dot, _offset, _project, _scale, _unique_foot_crossing,
 )
@@ -14,6 +15,57 @@ class FlightTrack:
     ball: Ball
     velocity: Point
     cost: float
+    observations: tuple[tuple[float, Ball], ...]
+
+
+def observe_ball_flight(frames: list[FrameObservation], contact: ShotContact) -> ShotBallFlight | None:
+    """Measure the visible part of the selected ball's initial path in image coordinates."""
+    outgoing = [(time, ball) for time, ball in contact.outgoing_ball
+                if time >= contact.time and not ball.motion_only and not ball.blurred]
+    outgoing = extend_ball_observations(frames, outgoing, until=contact.time + 0.60)
+    if len(outgoing) < 3 or outgoing[-1][0] - outgoing[0][0] < 0.055:
+        return None
+    first_time, first = outgoing[0]
+    last_time, last = outgoing[-1]
+    second = outgoing[1][1]
+    dx, dy = _offset(second.center, first.center)
+    return ShotBallFlight(
+        sampleCount=len(outgoing),
+        observedSeconds=round(last_time - first_time, 3),
+        imageDirectionDegrees=round(degrees(atan2(-dy, dx)), 1),
+        projectedTravelBallDiameters=round(dist(first.center, last.center) / (2 * first.radius), 2),
+    )
+
+
+def extend_ball_observations(
+    frames: list[FrameObservation], seeds: list[tuple[float, Ball]], *, until: float,
+) -> list[tuple[float, Ball]]:
+    outgoing = list(seeds)
+    if len(outgoing) < 2:
+        return outgoing
+    for frame in frames:
+        time, previous = outgoing[-1]
+        gap = frame.time - time
+        if gap <= 0:
+            continue
+        if gap > 0.10 or frame.time > until:
+            break
+        prior_time, prior = outgoing[-2]
+        velocity = _scale(_offset(previous.center, prior.center), 1 / (time - prior_time))
+        expected = _project(previous.center, velocity, gap)
+        tolerance = max(1.4 * previous.radius, 0.009, 0.28 * dist(previous.center, expected))
+        matches = [
+            ball for ball in frame.balls if not ball.motion_only and not ball.blurred
+            and 0.55 <= ball.radius / previous.radius <= 1.65
+            and dist(ball.center, expected) <= tolerance
+            and _dot(_offset(ball.center, previous.center), velocity) > 0
+        ]
+        if len(matches) > 1:
+            break
+        if matches:
+            outgoing.append((frame.time, matches[0]))
+
+    return outgoing
 
 
 def flight_tracks(frames: list[FrameObservation], radius: float | None = None) -> Iterator[FlightTrack]:
@@ -54,7 +106,8 @@ def flight_tracks(frames: list[FrameObservation], radius: float | None = None) -
                             if _dot(travel, velocity) <= 0 or dist(travel, (0, 0)) < max(0.018, 2 * first.radius):
                                 continue
                             yield FlightTrack(frame.time, first, _scale(travel, 1 / (gap + elapsed)),
-                                              residual / tolerance - confidence)
+                                              residual / tolerance - confidence,
+                                              ((frame.time, first), (frames[j].time, second), (frames[k].time, third)))
 
 
 def track_local_contact(frames: list[FrameObservation], anchor_time: float) -> ShotContact | None:
@@ -101,7 +154,7 @@ def track_local_contact(frames: list[FrameObservation], anchor_time: float) -> S
                 if foot is not None:
                     foot_cost, contact = foot
                     cost = foot_cost + 0.25 * track.cost + 10 * residual - 0.2 * ball.confidence
-                    matches.append((cost, contact))
+                    matches.append((cost, replace(contact, outgoing_ball=track.observations)))
 
     if not matches:
         return None

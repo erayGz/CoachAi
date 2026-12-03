@@ -1,0 +1,192 @@
+{
+  "reference": "MP4 dosyasının başlangıcından itibaren elle işaretlenen temas aralığı (saniye).",
+  "clips": [
+    {
+      "id": "01-basic-passing",
+      "file": "clips/01-basic-passing.mp4",
+      "sourceUrl": "https://chronixle.com/wp-content/uploads/2025/05/basic-passing.mp4",
+      "sourceTitle": "01-duran-toptan-yerden-pas.mp4",
+      "sourceStartSeconds": 6.0,
+      "sourceGroup": "SoccerTechDB",
+      "category": "antrenman",
+      "passContactIntervalSeconds": [
+        1.625,
+        1.708
+      ],
+      "observation": "Duran toptan pas, alıcı kadraj dışında.",
+      "sha256": "345a1b0bdc4886858f45dd799041013a78d0de32bebfbe349d2e6bf658f00b96"
+    },
+    {
+      "id": "02-fa-session-03",
+      "file": "clips/02-fa-session-03.mp4",
+      "sourceUrl": "https://footballaustralia.com.au/video/coaches-hub-passing-receiving-0",
+      "sourceTitle": "fa-passing-03.mp4",
+      "sourceStartSeconds": 67.16,
+      "sourceGroup": "Growing Football saha serisi",
+      "category": "antrenman",
+      "passContactIntervalSeconds": [
+        0.68,
+        0.76
+      ],
+      "observation": "Beyaz formalı oyuncu gelen topu tekrar sola oynuyor. Önündeki siyah formalı oyuncu alıcı olarak etiketlenmedi.",
+      "sha256": "2efd0e55f425b2ec1196a499866bee145947dab16a2d0cf365a8bba23f428f27"
+    },
+    {
+      "id": "03-fa-session-08",
+      "file": "clips/03-fa-session-08.mp4",
+      "sourceUrl": "https://footballaustralia.com.au/video/session-8-passing-receiving-0",
+      "sourceTitle": "fa-passing-08.mp4",
+      "sourceStartSeconds": 74.92,
+      "sourceGroup": "Growing Football saha serisi",
+      "category": "antrenman",
+      "passContactIntervalSeconds": [
+        1.0,
+        1.08
+      ],
+      "observation": "Ortadaki beyaz formalı oyuncudan sağdaki oyuncu yönüne kısa yerden pas.",
+      "sha256": "c84dd4690352c600f4de8ccac80cb9ad0e06cab611db2abf6e72b01cf33e707e"
+    },
+    {
+      "id": "04-fa-session-14",
+      "file": "clips/04-fa-session-14.mp4",
+      "sourceUrl": "https://footballaustralia.com.au/video/session-14-passing-receiving-0",
+      "sourceTitle": "fa-passing-14.mp4",
+      "sourceStartSeconds": 74.52,
+      "sourceGroup": "Growing Football saha serisi",
+      "category": "antrenman",
+      "passContactIntervalSeconds": [
+        0.84,
+        0.92
+      ],
+      "observation": "Top kontrolünden sonra gölgede başlayan yerden pas. Kadraj topu izliyor.",
+      "sha256": "f70b622c7e0a86b4a12a8714b6fce2e2d731301bdb5ec5eb7ac3c297dd8b2c97"
+    },
+    {
+      "id": "05-fa-receiving-06",
+      "file": "clips/05-fa-receiving-06.mp4",
+      "sourceUrl": "https://footballaustralia.com.au/video/coaches-hub-receiving-ball",
+      "sourceTitle": "fa-receiving-06.mp4",
+      "sourceStartSeconds": 49.24,
+      "sourceGroup": "Growing Football saha serisi",
+      "category": "antrenman",
+      "passContactIntervalSeconds": [
+        1.16,
+        1.28
+      ],
+      "observation": "Siyah formalı oyuncudan beyaz formalı oyuncuya kısa pas. Top ilk çıkışta yerden kısa süre yükseliyor.",
+      "sha256": "e5a5bfa0613046c032c5ed8b66bde9ea5ada6f63e3f1dc87079b3743207c8d30"
+    },
+    {
+      "id": "06-fa-first-touch",
+      "file": "clips/06-fa-first-touch.mp4",
+      "sourceUrl": "https://footballaustralia.com.au/video/core-skills-first-touch",
+      "sourceTitle": "fa-first-touch.mp4",
+      "sourceStartSeconds": 21.92,
+      "sourceGroup": "Junior Matildas Core Skills",
+      "category": "antrenman",
+      "passContactIntervalSeconds": [
+        1.24,
+        1.4
+      ],
+      "observation": "İkili çalışmadan, ilk kontrol sonrasında sola yerden oynanan tek pas. Bu kamera açısında alıcı görünmüyor.",
+      "sha256": "532bebcdfc77095b796480acd17c1e68fc1047bec4424b20d816f8914a07598c"
+    },
+    {
+      "id": "07-soccertechdb-outside-foot",
+      "file": "clips/07-soccertechdb-outside-foot.mp4",
+      "sourceUrl": "https://chronixle.com/wp-content/uploads/2025/06/outside-of-foot-non-curve.mp4",
+      "sourceTitle": "outside-of-foot-non-curve.mp4",
+      "sourceStartSeconds": 44.625,
+      "sourceGroup": "SoccerTechDB",
+      "category": "uzak kadraj",
+      "passContactIntervalSeconds": [
+        0.208,
+        0.292
+      ],
+      "observation": "Yüksek açıdan, savunmacının yanından takım arkadaşı yönüne ayak dışıyla yerden pas.",
+      "sha256": "99525f584f0727c37781e15a979d8ceb40804314e2e5c0af1eab2ed7a5187ff9"
+    },
+    {
+      "id": "08-sar4-GP6-RP4",
+      "file": "clips/08-sar4-GP6-RP4.mp4",
+      "sourceUrl": "https://github.com/MehrnazFani/Dataset-for-Soccer-Action-Recognition-by-PARHN/",
+      "sourceTitle": "candidate-sar-GP6-RP4.mp4",
+      "sourceStartSeconds": null,
+      "sourceGroup": "SAR4 maç yayını",
+      "category": "uzak kadraj",
+      "passContactIntervalSeconds": [
+        0.28,
+        0.36
+      ],
+      "observation": "GP6-RP4 eşleşmesinde orta yuvarlağın üst kenarında sağa yerden pas. JPEG dizisinden 25 fps MP4.",
+      "sha256": "af222b0939c594ab154e9e93184b3db122a9733daebfedc7ea1e01d79c1dbf1b",
+      "sourceFrames": {
+        "first": 251,
+        "last": 279,
+        "assumedFps": 25
+      }
+    },
+    {
+      "id": "09-sar4-GP18-RP18",
+      "file": "clips/09-sar4-GP18-RP18.mp4",
+      "sourceUrl": "https://github.com/MehrnazFani/Dataset-for-Soccer-Action-Recognition-by-PARHN/",
+      "sourceTitle": "candidate-sar-GP18-RP18.mp4",
+      "sourceStartSeconds": null,
+      "sourceGroup": "SAR4 maç yayını",
+      "category": "uzak kadraj",
+      "passContactIntervalSeconds": [
+        0.36,
+        0.44
+      ],
+      "observation": "GP18-RP18 eşleşmesinde sağdaki oyuncudan alt taraftaki takım arkadaşı yönüne yerden pas. JPEG dizisinden 25 fps MP4.",
+      "sha256": "14a373056d54af82099b2e899edc3847d37602810f8dd81b6b44feaa628e9875",
+      "sourceFrames": {
+        "first": 2059,
+        "last": 2104,
+        "assumedFps": 25
+      }
+    },
+    {
+      "id": "10-pexels-5449927",
+      "file": "clips/10-pexels-5449927.mp4",
+      "sourceUrl": "https://www.pexels.com/video/guys-passing-football-to-each-other-5449927/",
+      "sourceTitle": "pexels-5449927-ground-pass.mp4",
+      "sourceStartSeconds": null,
+      "sourceGroup": "Pexels Gustavo Fring",
+      "category": "antrenman",
+      "passContactIntervalSeconds": [
+        0.64,
+        0.9
+      ],
+      "observation": "Ortadaki oyuncudan kadrajın sağındaki oyuncuya kısa pas. Önceki denetimde de kullanılan karşılaştırma klibi.",
+      "sha256": "c95af91b701eeaf8b08b89b113f77525ac8a516995ac22aa7b23bfc7cbb8bf1c"
+    },
+    {
+      "id": "N1-scissors-dribble",
+      "file": "controls/N1-scissors-dribble.ogv",
+      "sourceTitle": "scissors-dribble.ogv",
+      "category": "pas içermeyen kontrol",
+      "passContactIntervalSeconds": null,
+      "observation": "Çalım",
+      "sha256": "61578087fd42ced8d2d83e87fd0164b0fda4b4d46b97bbc3bcac41979ea80c52"
+    },
+    {
+      "id": "N2-juggling",
+      "file": "controls/N2-juggling.mp4",
+      "sourceTitle": "mixkit-2913-juggling-3s.mp4",
+      "category": "pas içermeyen kontrol",
+      "passContactIntervalSeconds": null,
+      "observation": "Top sektirme",
+      "sha256": "e3c3cb671e94977b0b499f1d64a4dec872cace60489975f9aa47cc3f9fd37dbb"
+    },
+    {
+      "id": "N3-freekick",
+      "file": "controls/N3-freekick.mp4",
+      "sourceTitle": "6_freekick.mp4",
+      "category": "pas içermeyen kontrol",
+      "passContactIntervalSeconds": null,
+      "observation": "Frikik şutu",
+      "sha256": "2dabb1d7e0289950a021243346bb5b80d603d30849edb01d72a35f9496bffdf6"
+    }
+  ]
+}

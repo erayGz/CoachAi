@@ -13,7 +13,7 @@ const videoRules: VideoRule[] = [
 export function ShootingGuideScreen({ go }: ScreenProps) {
   return (
     <div className="flex flex-col h-full">
-      <Header title="Recording Guide" sub="Read carefully before you record" onBack={() => go("dashboard")} />
+      <Header title="Recording Guide" sub="Read carefully before you record" onBack={() => go("labs")} />
       <div className="coachai-scroll-content flex-1 overflow-y-auto px-5 space-y-3" style={{ scrollbarWidth: "none" }}>
         <div className="relative rounded-2xl overflow-hidden" style={{ background: G.card, border: `1px solid ${G.border}`, height: 180 }}>
           <FieldGrid opacity={0.07} />

@@ -5,7 +5,10 @@ export const initialScreen: Screen = "splash";
 export const screenRegistry: { id: Screen; label: string }[] = [
   { id: "splash", label: "Splash" },
   { id: "dashboard", label: "Home" },
+  { id: "labs", label: "Labs" },
+  { id: "training", label: "Training" },
   { id: "shooting-guide", label: "Guide" },
+  { id: "passing", label: "Pass Lab" },
   { id: "video-upload", label: "Upload" },
   { id: "processing", label: "Processing" },
   { id: "results", label: "Results" },
@@ -13,13 +16,15 @@ export const screenRegistry: { id: Screen; label: string }[] = [
   { id: "profile", label: "Profile" },
 ];
 
-const shootingLabFlow: Screen[] = [
+const labFlow: Screen[] = [
+  "labs",
   "shooting-guide",
+  "passing",
   "video-upload",
   "processing",
   "results",
 ];
 
-export function isShootingLabScreen(screen: Screen) {
-  return shootingLabFlow.includes(screen);
+export function isLabScreen(screen: Screen) {
+  return labFlow.includes(screen);
 }

@@ -1,6 +1,7 @@
 import { Check, ChevronRight, Lock, Target } from "lucide-react";
 import { useState } from "react";
 import { BottomNav, FieldGrid, GlowOrb, StatCard } from "../components";
+import { SupportFootPracticeCard } from "../components/SupportFootPracticeCard";
 import { activeModuleLabel } from "../data/appMeta";
 import { getLevelProgress, isSameDay } from "../utils/gamification";
 import { getGamificationState } from "../utils/gamificationStorage";
@@ -9,9 +10,9 @@ import { getSkillNodeById, getTechnicalSkillNodes } from "../utils/skillTree";
 import { getSkillTreeState } from "../utils/skillTreeStorage";
 import { markTrainingTaskDone, refreshWeeklyTrainingPlanIfNeeded } from "../utils/trainingPlanStorage";
 import { G } from "../utils/theme";
-import type { AnalysisHistoryItem, ScreenProps, SkillNode, StatItem, WeeklyTrainingPlan, WeeklyTrainingTask } from "../types";
+import type { AnalysisHistoryItem, AppScreenProps, SkillNode, StatItem, WeeklyTrainingPlan, WeeklyTrainingTask } from "../types";
 
-export function DashboardScreen({ go }: ScreenProps) {
+export function DashboardScreen({ go, onClearSelectedVideo }: Pick<AppScreenProps, "go" | "onClearSelectedVideo">) {
   const historyItems = getAnalysisHistory();
   const recentSessions = historyItems.slice(0, 3);
   const statsRow = getDashboardStats(historyItems);
@@ -57,6 +58,10 @@ export function DashboardScreen({ go }: ScreenProps) {
         </div>
 
         <div className="coachai-dashboard-main px-5 space-y-4 mt-4">
+          <SupportFootPracticeCard onUpload={() => {
+            onClearSelectedVideo();
+            go("video-upload");
+          }} />
           <div className="coachai-dashboard-stats grid grid-cols-3 gap-2.5">
             {statsRow.map((stat) => <StatCard key={stat.label} {...stat} className="coachai-dashboard-stat" />)}
           </div>
@@ -73,7 +78,7 @@ export function DashboardScreen({ go }: ScreenProps) {
           <WeeklyCoachPlanCard plan={weeklyPlan} onMarkTaskDone={handleMarkTaskDone} />
 
           <button
-            onClick={() => go("shooting-guide")}
+            onClick={() => go("labs")}
             className="w-full rounded-2xl overflow-hidden relative transition-all active:scale-[0.98]"
             style={{ boxShadow: `0 8px 40px ${G.green}18` }}
           >
@@ -95,10 +100,10 @@ export function DashboardScreen({ go }: ScreenProps) {
                     className="coachai-dashboard-session-title text-[26px] font-black uppercase leading-tight"
                     style={{ fontFamily: "'Barlow Condensed', sans-serif", color: G.white }}
                   >
-                    Analyze<br />Shooting
+                    Choose a Lab
                   </div>
                   <div className="coachai-dashboard-session-subtitle text-[11px] mt-1.5" style={{ color: G.muted }}>
-                    Upload a video - Get AI technique feedback
+                    Shooting and passing analysis
                   </div>
                 </div>
                 <div
@@ -145,7 +150,7 @@ export function DashboardScreen({ go }: ScreenProps) {
                     No recent analyses yet. Upload your first shooting video to start tracking progress.
                   </p>
                   <button
-                    onClick={() => go("shooting-guide")}
+                    onClick={() => go("labs")}
                     className="mt-3 px-4 py-2 rounded-xl text-[11px] font-black tracking-wide uppercase transition-all active:scale-[0.97]"
                     style={{
                       background: G.greenDim,
@@ -168,10 +173,7 @@ export function DashboardScreen({ go }: ScreenProps) {
             <Lock size={16} color={G.muted} className="flex-shrink-0" />
             <div>
               <p className="text-[12px] font-semibold" style={{ color: G.whiteDim }}>
-                Dribbling, Passing & First Touch modules coming soon
-              </p>
-              <p className="text-[10px] mt-0.5" style={{ color: G.muted }}>
-                Focus on Football - Shooting Lab while we build the rest
+                Dribbling and First Touch modules coming soon
               </p>
             </div>
           </div>

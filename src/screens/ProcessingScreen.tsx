@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { AlertTriangle, Check, Upload } from "lucide-react";
 import { FieldGrid, GlowOrb } from "../components";
-import { analyzeShootingVideo } from "../utils/api";
+import { analyzeShootingVideo, type ShootingContactResult } from "../utils/api";
 import { SHOOTING_VIDEO_DURATION_LABEL } from "../utils/video";
 import { G } from "../utils/theme";
 import type { AppScreenProps } from "../types";
@@ -22,6 +22,7 @@ export function ProcessingScreen({ go, selectedVideo, currentAnalysisSession, on
   const [progress, setProgress] = useState(0);
   const [attempt, setAttempt] = useState(0);
   const [analysisError, setAnalysisError] = useState("");
+  const [contactOnly, setContactOnly] = useState<ShootingContactResult>();
   const step = Math.min(Math.floor((progress / 100) * processingSteps.length), processingSteps.length - 1);
   const canProcess = Boolean(selectedVideo?.file && currentAnalysisSession?.status === "processing");
 
@@ -34,6 +35,7 @@ export function ProcessingScreen({ go, selectedVideo, currentAnalysisSession, on
     const startedAt = Date.now();
     let resultTimer: number | undefined;
     setAnalysisError("");
+    setContactOnly(undefined);
     setProgress(0);
 
     const timer = window.setInterval(() => {
@@ -57,6 +59,10 @@ export function ProcessingScreen({ go, selectedVideo, currentAnalysisSession, on
         setProgress(100);
 
         resultTimer = window.setTimeout(() => {
+          if ("outcome" in result) {
+            setContactOnly(result);
+            return;
+          }
           onCompleteAnalysis(currentAnalysisSession.id, result);
           go("results");
         }, RESULT_DELAY_MS);
@@ -100,6 +106,22 @@ export function ProcessingScreen({ go, selectedVideo, currentAnalysisSession, on
         detail="This shooting analysis has finished and is ready to review."
         buttonLabel="View Results"
         onAction={() => go("results")}
+      />
+    );
+  }
+
+  if (contactOnly) {
+    const strike = contactOnly.kickingFoot ? `${contactOnly.kickingFoot}-foot contact` : "ball contact";
+    const flight = contactOnly.ballFlight
+      ? ` Ball tracked across ${contactOnly.ballFlight.sampleCount} frames.`
+      : "";
+    return (
+      <ProcessingGate
+        title={contactOnly.actionAssessment ? "Kick observed" : "Shot detected"}
+        detail={`Estimated ${strike} at ${contactOnly.contactTimeSeconds.toFixed(2)}s. ${contactOnly.detail}${flight}`}
+        buttonLabel="Back to Upload"
+        onAction={() => go("video-upload")}
+        success
       />
     );
   }
@@ -207,6 +229,7 @@ function ProcessingGate({
   onAction,
   secondaryButtonLabel,
   onSecondaryAction,
+  success = false,
 }: {
   title: string;
   detail: string;
@@ -214,6 +237,7 @@ function ProcessingGate({
   onAction: () => void;
   secondaryButtonLabel?: string;
   onSecondaryAction?: () => void;
+  success?: boolean;
 }) {
   return (
     <div
@@ -223,7 +247,7 @@ function ProcessingGate({
       <FieldGrid opacity={0.04} />
       <GlowOrb top="0" right="0" size={240} opacity={0.08} />
       <div className="relative w-14 h-14 rounded-2xl flex items-center justify-center" style={{ background: G.card, border: `1px solid ${G.border}` }}>
-        <AlertTriangle size={24} color={G.amber} />
+        {success ? <Check size={24} color={G.green} /> : <AlertTriangle size={24} color={G.amber} />}
       </div>
       <div className="relative">
         <h2 className="text-[24px] font-black uppercase" style={{ fontFamily: "'Barlow Condensed', sans-serif", color: G.white }}>

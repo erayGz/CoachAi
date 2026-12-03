@@ -29,7 +29,7 @@ Record one player taking one shot. Keep the full player in frame and show the ba
 curl.exe -X POST http://127.0.0.1:8000/analyze/shooting -F "file=@shot.mp4;type=video/mp4"
 ```
 
-The backend samples up to 30 frames per second and keeps separate ball candidates. When multiple balls are visible, it analyzes the last contact supported by foot movement and a change in the selected ball's trajectory. When the whole-frame pass is inconclusive, the backend can crop around a foot swing or back-project a short outgoing ball track to find the kicker in a wide view. A local retry can link a previously detected stationary ball to three consecutive or near-consecutive motion observations with a consistent direction, grounded by the visible kicking foot. A moving highlight alone cannot seed a ball track. Limited track estimates omit the follow-through score. The measurements in `shotMeasurements` are expressed in the image plane, and the same clip produces the same technique score on repeated runs.
+The backend samples up to 30 frames per second and keeps separate ball candidates. When multiple balls are visible, it analyzes the last contact supported by foot movement and a change in the selected ball's trajectory. If the whole-frame pass is inconclusive, the backend can search overlapping regions for a small ball and re-run inference near the likely contact. It can also crop around a foot swing or back-project an outgoing ball track to locate the kicker in a wide view. A local retry links a previously detected stationary ball to consistent motion observations near the kicking foot. Continued close control after contact can be rejected as a dribble. Limited track estimates omit the follow-through score. The measurements in `shotMeasurements` are expressed in the image plane.
 
 | Field | Measurement |
 | --- | --- |
@@ -37,18 +37,35 @@ The backend samples up to 30 frames per second and keeps separate ball candidate
 | `kickingFoot` | Anatomical left or right foot closest to the ball in the contact window |
 | `plantFootDistanceTorsoLengths` | Projected support-foot distance to the ball, divided by torso length |
 | `torsoTiltDegrees` | Projected shoulder-to-hip tilt from image vertical at estimated contact |
+| `preContactSwingTorsoLengths` | Projected ankle displacement from its earlier position relative to the hips to contact, divided by torso length |
 | `followThroughTorsoLengths` | Projected kicking-ankle travel relative to the hips, along the detected ball direction, in the first 300 ms |
 
-The existing result fields carry the overall score, available subscores and a drill for the lowest-scoring measured category. `scoringVersion` identifies the rubric. The first version averages available subscores and requires at least two. Temporary videos are deleted when processing ends. The response contains a compact sampling and pose summary alongside the technique measurements.
+The result includes `techniqueScore`, the available technique subscores, and a drill for the weakest measured category. The preview rubric averages at least two existing subscores. Preparation is reported as a measurement for calibration. `scoringVersion` identifies the rubric. Temporary videos are deleted when processing ends.
+
+`ballFlight` describes the visible initial path of the same ball after contact. It includes the number of detected samples, observed duration, initial image direction (zero is screen right, positive turns toward screen up), and projected first-to-last travel in multiples of the first detected ball diameter. At least three unambiguous detections are needed. `overallScore`, `ballOutcomeScore`, and `level` are null in the preview pending calibration against a defined shot objective and observed outcomes. The results screen shows the technique preview and ball flight evidence. Score history and score-based rewards require a complete score.
+
+When the strike is verified and the view provides insufficient technique evidence, the endpoint returns `outcome: "contact_only"`, the estimated `contactTimeSeconds`, a nullable `kickingFoot`, `detail`, and nullable `ballFlight`.
 
 | HTTP status | Meaning |
 | --- | --- |
-| 200 | The clip provided evidence for one strike and enough visible technique to score |
+| 200 | The clip provided evidence for one strike, with technique scores when available |
 | 400 / 413 | The upload could not be decoded, fell outside the duration range, or exceeded the file-size limit |
-| 422 | The strike or technique could not be verified from the available footage |
+| 422 | The strike could not be verified from the available footage |
 | 503 | The local models or inference runtime are unavailable |
 
 The existing frontend displays the backend's `detail` on upload failures.
+
+## Analyze a pass
+
+The passing drill analyzes the player who kicks the ball. Keep the passer and ball visible around the contact and initial travel. Include the receiver and first touch if you also want to verify reception. The endpoint accepts a 1–15 second video as multipart field `file`, up to 100 MB.
+
+```powershell
+curl.exe -X POST http://127.0.0.1:8000/analyze/passing -F "file=@pass.mp4;type=video/mp4"
+```
+
+Choose **Pass Lab** from the lab selection screen. The report uses a provisional short ground-pass rubric for visible support-foot placement and initial ball-path consistency. The technique preview averages measured criteria, and missing evidence never lowers that score. Coach feedback states whether a second player was detected and gives a drill based on the visible measurements.
+
+The API accepts an optional multipart `target` field containing JSON with `x` and `y` in the range [0, 1] and `timeSeconds` for the marked frame. The target zone has a radius of 4% of the longer frame dimension. `target_reached` requires the same outgoing ball to be tracked into that zone near the selected frame. If the ball goes out of view, the target can remain unverified. `completed_pass` adds a reception time and frame index when a distinct player controls the same ball. `release_verified` reports a verified kick and departure with arrival unverified. A `422` response means no single release could be verified.
 
 ## Verification and current limits
 
@@ -60,6 +77,6 @@ python -m unittest discover -s tests -v
 
 The tests cover contact timing on synthetic observations, missing measurements, multiple strikes and players, single-shot response compatibility, and upload cleanup. Run `python scripts/evaluate_samples.py` from `backend` to validate the local sample index.
 
-The rubric uses provisional cutoffs for projected technique, so scores depend on the camera view. A partial 100 means the average of the available subscores rounded to 100. The feedback gives the number of metrics included. See [contact and coaching evaluation](../samples/README.md#shooting-contact-and-coaching-evaluation) for the labeled sets and coach review workflow. Accuracy at a target, true ball speed, exact contact point and reliable distinction between shots and firm passes require additional evidence or labeled data.
+The technique rubric uses provisional cutoffs for image-plane measurements. The feedback gives the number of metrics included. For full-score calibration, record each drill's intended target and mark the observed ball outcome. Use blinded coach reviews to calibrate technique ratings and reserve different players for the final comparison. The [contact and coaching evaluation](../samples/README.md#shooting-contact-and-coaching-evaluation) describes the existing review workflow. Accuracy at a target, true ball speed, exact contact point, and reliable separation of shots and firm passes require additional evidence or labeled data.
 
 Model references are [MediaPipe Pose Landmarker](https://developers.google.com/edge/mediapipe/solutions/vision/pose_landmarker?tab=Python) and [MediaPipe Object Detector](https://developers.google.com/edge/mediapipe/solutions/vision/object_detector?tab=Python).

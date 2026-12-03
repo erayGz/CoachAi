@@ -1,5 +1,6 @@
 import asyncio
 from dataclasses import replace
+from hashlib import sha256
 from io import BytesIO
 from pathlib import Path
 from types import SimpleNamespace
@@ -11,10 +12,11 @@ from fastapi import HTTPException, UploadFile
 from starlette.datastructures import Headers
 
 from app.main import analyze_shooting
-from app.models import VideoMetadata
-from app.shot_detection import ShotContact, UnscorableShotError, _unique_foot_crossing, find_single_contact, measure_shot
+from app.kick_assessment import assess_kick, has_fast_short_release
+from app.models import ShotBallFlight, VideoMetadata
+from app.shot_detection import ShotContact, UnscorableShotError, _ball_stays_with_foot, _unique_foot_crossing, find_single_contact, measure_shot
 from app.shot_recovery import _candidate_regions, _flight_regions, _foot_regions
-from app.shot_tracking import track_local_contact
+from app.shot_tracking import observe_ball_flight, track_local_contact
 from app.shot_vision import Ball, FrameObservation, ShotVisionError, _observe_frame
 from app.video_processing import VideoTimeline, extract_video_timeline
 
@@ -42,6 +44,19 @@ def upload() -> UploadFile:
 
 
 class ShotDetectionTests(unittest.TestCase):
+    def test_distinguishes_ground_touch_from_ball_that_leaves_the_foot(self):
+        frames = observations()
+        strike = frames[45]
+        contact = ShotContact(strike.time, "right", strike, Ball((0.54, 0.49), 0.02), (1, 0))
+        controlled = []
+        for frame in frames[47:50]:
+            center = (0.54 + 0.014 * (frame.index - 45), 0.49)
+            joints = list(frame.joints)
+            joints[28] = joints[32] = (center[0] - 0.014, center[1])
+            controlled.append(replace(frame, joints=tuple(joints), balls=(Ball(center, 0.02),)))
+        self.assertTrue(_ball_stays_with_foot(controlled, contact))
+        self.assertFalse(_ball_stays_with_foot(frames[46:53], contact))
+
     def test_detects_contact_and_returns_three_measurements(self):
         frames = observations()
         shot = find_single_contact(frames)
@@ -51,6 +66,24 @@ class ShotDetectionTests(unittest.TestCase):
         self.assertAlmostEqual(measured.plantFootDistanceTorsoLengths, 0.45, delta=0.02)
         self.assertGreater(measured.torsoTiltDegrees, 0)
         self.assertGreater(measured.followThroughTorsoLengths, 0.30)
+        self.assertGreater(measured.preContactSwingTorsoLengths, 0.5)
+
+    def test_measures_the_confirmed_ball_path_and_limits_short_tracks(self):
+        frames = observations()
+        contact = find_single_contact(frames)
+        flight = observe_ball_flight(frames, contact)
+        self.assertGreaterEqual(flight.sampleCount, 3)
+        self.assertAlmostEqual(flight.imageDirectionDegrees, 0)
+        self.assertGreater(flight.projectedTravelBallDiameters, 3)
+        self.assertIsNone(observe_ball_flight(frames[:47], replace(contact, outgoing_ball=contact.outgoing_ball[:1])))
+
+    def test_follow_through_uses_body_motion_independent_of_ball_direction(self):
+        frames = observations()
+        contact = find_single_contact(frames)
+        measured = measure_shot(frames, contact)
+        unchanged_pose = measure_shot(frames, replace(contact, direction=(0, 1)))
+        self.assertEqual(measured, unchanged_pose)
+        self.assertGreater(measured.followThroughTorsoLengths, 0)
 
     def test_leaves_obscured_support_foot_unmeasured(self):
         frames = observations(with_support_foot=False)
@@ -83,7 +116,7 @@ class ShotDetectionTests(unittest.TestCase):
                     contact = find_single_contact(frames)
                     self.assertTrue(contact.limited_ball_track)
                     self.assertAlmostEqual(contact.time, 1.5, delta=0.04)
-                    self.assertIsNone(measure_shot(frames, contact).followThroughTorsoLengths)
+                    self.assertIsNotNone(measure_shot(frames, contact).followThroughTorsoLengths)
                     for index, frame in enumerate(frames):
                         joints = list(frame.joints)
                         joints[28] = joints[32] = (0.67, 0.49)
@@ -244,6 +277,48 @@ class UploadTests(unittest.TestCase):
         mocked = patch("app.main.extract_video_timeline", return_value=self.timeline)
         mocked.start()
         self.addCleanup(mocked.stop)
+        assumed_shot = patch("app.main.assess_kick", return_value="shot_like")
+        assumed_shot.start()
+        self.addCleanup(assumed_shot.stop)
+
+    def test_ground_pass_keeps_contact_without_shot_score_or_practice(self):
+        flight = ShotBallFlight(sampleCount=6, observedSeconds=0.25, imageDirectionDegrees=1,
+                                projectedTravelBallDiameters=3)
+        with patch("app.main.observe_video", return_value=observations()), patch("app.main.assess_kick", assess_kick), patch(
+            "app.main.observe_ball_flight", return_value=flight
+        ):
+            result = asyncio.run(analyze_shooting(upload()))
+        self.assertEqual(result.outcome, "contact_only")
+        self.assertEqual(result.actionAssessment, "ground_pass_like")
+        self.assertIsNotNone(result.ballFlight)
+        self.assertNotIn("techniqueScore", result.model_dump())
+        self.assertNotIn("supportFootPractice", result.model_dump())
+
+    def test_uncertain_kick_keeps_contact_without_action_specific_feedback(self):
+        with patch("app.main.observe_video", return_value=observations()), patch("app.main.assess_kick", assess_kick), patch(
+            "app.main.observe_ball_flight", return_value=None
+        ):
+            result = asyncio.run(analyze_shooting(upload()))
+        self.assertEqual(result.actionAssessment, "uncertain")
+        self.assertEqual(result.outcome, "contact_only")
+
+    def test_fast_short_release_requires_two_observed_samples_and_a_visible_finish(self):
+        frames = observations()
+        contact = find_single_contact(frames)
+        measurements = measure_shot(frames, contact).model_copy(update={"followThroughTorsoLengths": 1.3})
+        first = replace(contact.ball, center=(0.68, 0.49), blurred=True)
+        last = replace(contact.ball, center=(0.79, 0.48))
+        fast = replace(contact, outgoing_ball=((contact.time + 0.03, first), (contact.time + 0.06, last)))
+        self.assertTrue(has_fast_short_release(fast, measurements))
+        self.assertFalse(has_fast_short_release(replace(fast, outgoing_ball=fast.outgoing_ball[:1]), measurements))
+        self.assertFalse(has_fast_short_release(fast, measurements.model_copy(update={"followThroughTorsoLengths": None})))
+        with patch("app.main.observe_video", return_value=frames), patch("app.main.find_single_contact", return_value=fast), patch(
+            "app.main.measure_shot", return_value=measurements
+        ), patch("app.main.observe_ball_flight", return_value=None), patch("app.main.assess_kick", assess_kick):
+            response = asyncio.run(analyze_shooting(upload()))
+        self.assertEqual(response.actionAssessment, "shot_like")
+        self.assertIsNone(response.ballFlight)
+        self.assertIsNotNone(response.supportFootPractice)
 
     def test_success_keeps_api_shape_with_deterministic_partial_result(self):
         frames = observations(with_support_foot=False)
@@ -252,15 +327,53 @@ class UploadTests(unittest.TestCase):
             second = asyncio.run(analyze_shooting(upload()))
             self.assertFalse(Path(observe.call_args.args[0]).exists())
 
-        self.assertEqual(first.overallScore, second.overallScore)
+        self.assertIsNone(first.overallScore)
+        self.assertIsNone(first.ballOutcomeScore)
+        self.assertEqual(first.techniqueScore, second.techniqueScore)
+        self.assertEqual(first.ballFlight, second.ballFlight)
+        self.assertIsNotNone(first.ballFlight)
         self.assertEqual(first.technicalBreakdown, second.technicalBreakdown)
         self.assertEqual(first.aiCoachFeedback, second.aiCoachFeedback)
         self.assertEqual(first.shotMeasurements, second.shotMeasurements)
         self.assertEqual(first.videoMetadata.sampledFrameCount, len(first.sampledFrames))
         self.assertEqual(first.detectedShots, "Likely")
         self.assertEqual(first.drillValidityReport.status, "Valid")
-        self.assertEqual(first.scoringVersion, "shooting-2d-v1")
+        self.assertEqual(first.scoringVersion, "shooting-technique-v3-preview")
         self.assertEqual({item.label for item in first.technicalBreakdown}, {"Body Posture", "Follow-through"})
+        self.assertIsNone(first.supportFootPractice)
+
+    def test_support_foot_practice_accepts_a_tracked_shot_with_a_verified_foot(self):
+        with patch("app.main.observe_video", return_value=observations()):
+            result = asyncio.run(analyze_shooting(upload()))
+
+        practice = result.supportFootPractice
+        self.assertIsNotNone(practice)
+        self.assertEqual(practice.kickingFoot, "right")
+        self.assertEqual(practice.distanceTorsoLengths, result.shotMeasurements.plantFootDistanceTorsoLengths)
+        self.assertEqual(practice.videoFingerprint, sha256(b"fixture").hexdigest())
+
+    def test_support_foot_practice_ignores_estimated_contact_or_unmeasured_flight(self):
+        frames = observations()
+        contact = find_single_contact(frames)
+        for variant in (replace(contact, evidence="occluded"), replace(contact, foot_verified=False),
+                        replace(contact, outgoing_ball=contact.outgoing_ball[:1])):
+            with self.subTest(evidence=variant.evidence, foot_verified=variant.foot_verified, samples=len(variant.outgoing_ball)):
+                with patch("app.main.observe_video", return_value=frames), patch("app.main.find_single_contact", return_value=variant):
+                    result = asyncio.run(analyze_shooting(upload()))
+                self.assertIsNone(getattr(result, "supportFootPractice", None))
+                if not variant.foot_verified:
+                    self.assertEqual(result.actionAssessment, "uncertain")
+
+    def test_support_foot_practice_rejects_a_pose_jump_at_contact(self):
+        frames = observations()
+        contact = find_single_contact(frames)
+        edited = [replace(frame, joints=tuple((point[0] + .24, point[1]) if point else None for point in frame.joints))
+                  if frame.time > contact.time else frame for frame in frames]
+        with patch("app.main.observe_video", return_value=edited), patch("app.main.find_single_contact", return_value=contact):
+            result = asyncio.run(analyze_shooting(upload()))
+        self.assertEqual(result.actionAssessment, "uncertain")
+        self.assertIsNotNone(result.ballFlight)
+        self.assertIsNone(getattr(result, "supportFootPractice", None))
 
     def test_upload_uses_recovery_after_inconclusive_first_pass(self):
         initial = observations(with_ball=False)
@@ -274,6 +387,18 @@ class UploadTests(unittest.TestCase):
         self.assertEqual(response.shotMeasurements, measurements)
         self.assertIs(retry.call_args.args[2], initial)
 
+    def test_confirmed_shot_remains_successful_without_a_technique_score(self):
+        frames = observations()
+        contact = find_single_contact(frames)
+        with patch("app.main.observe_video", return_value=frames), patch(
+            "app.main.measure_shot", side_effect=UnscorableShotError("Feet obscured", contact=contact)
+        ), patch("app.main.recover_shot", return_value=None):
+            result = asyncio.run(analyze_shooting(upload()))
+        self.assertEqual(result.outcome, "contact_only")
+        self.assertAlmostEqual(result.contactTimeSeconds, contact.time, places=3)
+        self.assertEqual(result.kickingFoot, "right")
+        self.assertNotIn("overallScore", result.model_dump())
+
     def test_reports_partial_coverage_and_skips_drills_when_all_measures_are_strong(self):
         frames = observations()
         measurements = measure_shot(frames, find_single_contact(frames)).model_copy(
@@ -281,12 +406,13 @@ class UploadTests(unittest.TestCase):
         )
         with patch("app.main.observe_video", return_value=frames), patch("app.main.measure_shot", return_value=measurements):
             result = asyncio.run(analyze_shooting(upload()))
-        self.assertEqual(result.overallScore, 100)
+        self.assertIsNone(result.overallScore)
+        self.assertEqual(result.techniqueScore, 100)
         self.assertEqual((len(result.technicalBreakdown), result.techniqueMetricsTotal), (2, 3))
         self.assertEqual(result.mainFocus, "No clear weakness")
         self.assertEqual(result.recommendedTraining, [])
         self.assertTrue(any("Partial assessment" in item for item in result.videoQualityReport.warnings))
-        self.assertIn("The score covers 2 of 3 technique metrics.", result.aiCoachFeedback)
+        self.assertIn("The technique score covers 2 of 3 metrics.", result.aiCoachFeedback)
 
     def test_upload_keeps_ambiguity_error_without_retrying(self):
         with patch("app.main.observe_video", return_value=observations(people=2)), patch("app.main.recover_shot") as retry:

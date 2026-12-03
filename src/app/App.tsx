@@ -1,11 +1,14 @@
 import { useState, type ComponentType } from "react";
 import { DashboardScreen } from "../screens/DashboardScreen";
 import { HistoryScreen } from "../screens/HistoryScreen";
+import { LabsScreen } from "../screens/LabsScreen";
+import { PassingScreen } from "../screens/PassingScreen";
 import { ProcessingScreen } from "../screens/ProcessingScreen";
 import { ProfileScreen } from "../screens/ProfileScreen";
 import { ResultsScreen } from "../screens/ResultsScreen";
 import { ShootingGuideScreen } from "../screens/ShootingGuideScreen";
 import { SplashScreen } from "../screens/SplashScreen";
+import { TrainingScreen } from "../screens/TrainingScreen";
 import { VideoUploadScreen } from "../screens/VideoUploadScreen";
 import { initialScreen, screenRegistry } from "../utils/navigation";
 import { createAnalysisSessionId } from "../utils/session";
@@ -14,12 +17,15 @@ import { applyAnalysisRewards, getGamificationState } from "../utils/gamificatio
 import { applyAnalysisSkillRewards } from "../utils/skillTreeStorage";
 import { refreshWeeklyTrainingPlanIfNeeded } from "../utils/trainingPlanStorage";
 import { G } from "../utils/theme";
-import type { AnalysisSession, AppScreenProps, Screen, ShootingAnalysisResult, VideoValidationResult } from "../types";
+import type { AnalysisResult, AnalysisSession, AppScreenProps, PracticePlanId, Screen, VideoValidationResult } from "../types";
 
 const screenComponents: Record<Screen, ComponentType<AppScreenProps>> = {
   splash: SplashScreen,
   dashboard: DashboardScreen,
+  labs: LabsScreen,
+  training: TrainingScreen,
   "shooting-guide": ShootingGuideScreen,
+  passing: PassingScreen,
   "video-upload": VideoUploadScreen,
   processing: ProcessingScreen,
   results: ResultsScreen,
@@ -34,10 +40,12 @@ export default function App() {
   const [screenKey, setScreenKey] = useState(0);
   const [selectedVideoValidation, setSelectedVideoValidation] = useState<VideoValidationResult | null>(null);
   const [currentAnalysisSession, setCurrentAnalysisSession] = useState<AnalysisSession | null>(null);
+  const [selectedPracticePlan, setSelectedPracticePlan] = useState<PracticePlanId | null>(null);
 
   const selectedVideo = selectedVideoValidation?.isValid ? selectedVideoValidation.metadata : null;
 
-  function go(nextScreen: Screen) {
+  function go(nextScreen: Screen, plan: PracticePlanId | null = null) {
+    if (nextScreen === "training") setSelectedPracticePlan(plan);
     setScreen(nextScreen);
     setScreenKey((current) => current + 1);
   }
@@ -67,7 +75,7 @@ export default function App() {
     go("processing");
   }
 
-  function completeAnalysis(sessionId: string, result: ShootingAnalysisResult) {
+  function completeAnalysis(sessionId: string, result: AnalysisResult) {
     setCurrentAnalysisSession((currentSession) => {
       if (!currentSession || currentSession.id !== sessionId || currentSession.status === "completed") {
         return currentSession;
@@ -77,10 +85,14 @@ export default function App() {
         ...currentSession,
         status: "completed",
         completedAt: result.createdAt ?? new Date().toISOString(),
-        historyItemId: result.id ?? currentSession.id,
-        savedToHistory: true,
+        historyItemId: result.overallScore === null ? undefined : result.id ?? currentSession.id,
+        savedToHistory: result.overallScore !== null,
         result,
       };
+
+      if (result.overallScore === null) {
+        return completedSession;
+      }
 
       saveAnalysisToHistory(completedSession);
       const rewardSummary = applyAnalysisRewards(result);
@@ -98,6 +110,8 @@ export default function App() {
   const ActiveScreen = screenComponents[screen];
   const screenProps: AppScreenProps = {
     go,
+    selectedPracticePlan,
+    onOpenPracticePlan: (id) => go("training", id),
     selectedVideo,
     selectedVideoValidation,
     currentAnalysisSession,

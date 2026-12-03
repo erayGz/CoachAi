@@ -1,12 +1,22 @@
 # CoachAI
 
-CoachAI is a mobile-first football coaching app. Its first module, **Shooting Lab**, analyzes a short video of one shot and returns a technique breakdown, feedback, and a practice drill when it identifies an area to work on. Inference runs on the local CPU with pre-trained MediaPipe models and requires no API key or paid service.
+CoachAI is a mobile-first football coaching app for individual practice. **Shooting Lab** and **Pass Lab** analyze short clips and return feedback when there is enough evidence for the selected drill. Inference runs on the local CPU with pre-trained MediaPipe models and requires no API key or paid service.
+
+## Practice after analysis
+
+Open **Training Plans** from the lab menu or pick a suggested exercise under the analysis feedback. Each plan walks through setup, practice and a fresh upload. The winger drill starts wide, takes a touch diagonally inside and aims across goal, with up to 10 attempts for each selected corner. The short-pass drill uses a gate with two markers and can be done solo or with a partner. Players tally target hits for these drills. Shooting Lab checks visible technique and Pass Lab can check a marked target when its arrival is visible.
+
+## Project references
+
+- [Technologies and model responsibilities](docs/TECHNOLOGIES.md)
+- [External data and footage sources](docs/EXTERNAL_DATA_SOURCES.md)
+- [Clips, annotations and evaluation results](docs/DATA_USED.md)
 
 ## How Shot Analysis Works
 
 1. FastAPI validates the upload. OpenCV decodes the video and uses the frame timestamps to measure duration and estimate when contact occurred.
 2. MediaPipe estimates the player’s pose and detects the ball. CoachAI links ball observations before and after the strike and checks them against foot movement. A local retry can zoom in around a kick in a wide view and recover a track across a brief detection gap.
-3. The `shooting-2d-v1` rubric scores support-foot placement, torso tilt, and follow-through from the available 2D measurements. The report shows how many measurements contribute to the score and can recommend a drill for the lowest-scoring area.
+3. The `shooting-technique-v3-preview` rubric scores support-foot placement, torso tilt, and follow-through from the available 2D measurements. The report shows how many measurements contribute to the score and can recommend a drill for the lowest-scoring area.
 
 Keep the whole player and the ball visible around the kick. The app accepts clips from **1 to 15 seconds** and up to **100 MB**. It returns a retake message when it cannot verify the strike or measure enough of the technique. See the [backend documentation](backend/README.md) for the metric definitions and API responses.
 
@@ -75,6 +85,7 @@ Backend endpoints:
 - `GET /`
 - `GET /health`
 - `POST /analyze/shooting`
+- `POST /analyze/passing`
 
 `POST /analyze/shooting` accepts a multipart `video/*` upload in the `file` field and deletes its temporary copy after processing. Successful responses include `shotMeasurements`, `scoringVersion`, technique coverage, feedback, and recommendations.
 

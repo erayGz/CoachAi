@@ -132,6 +132,88 @@ class ShotMeasurements(BaseModel):
     plantFootDistanceTorsoLengths: float | None = Field(default=None, ge=0)
     torsoTiltDegrees: float | None = Field(default=None, ge=0, le=180)
     followThroughTorsoLengths: float | None = None
+    preContactSwingTorsoLengths: float | None = Field(default=None, ge=0)
+
+
+class ShotBallFlight(BaseModel):
+    sampleCount: int = Field(ge=3)
+    observedSeconds: float = Field(gt=0)
+    imageDirectionDegrees: float = Field(ge=-180, le=180)
+    projectedTravelBallDiameters: float = Field(ge=0)
+
+
+class SupportFootPracticeMeasurement(BaseModel):
+    distanceTorsoLengths: float = Field(ge=0, allow_inf_nan=False)
+    kickingFoot: Literal["left", "right"]
+    videoFingerprint: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
+class ShootingContactResponse(BaseModel):
+    outcome: Literal["contact_only"] = "contact_only"
+    contactTimeSeconds: float = Field(ge=0)
+    kickingFoot: Literal["left", "right"] | None = None
+    detail: str
+    ballFlight: ShotBallFlight | None = None
+    actionAssessment: Literal["ground_pass_like", "uncertain"] | None = None
+
+
+class PassingTarget(BaseModel):
+    x: float = Field(ge=0, le=1)
+    y: float = Field(ge=0, le=1)
+    timeSeconds: float = Field(ge=0)
+
+
+class PassingTargetArrival(BaseModel):
+    timeSeconds: float = Field(ge=0)
+    frameIndex: int = Field(ge=0)
+
+
+class PassingMetric(BaseModel):
+    label: str
+    score: int = Field(ge=0, le=100)
+    feedback: str
+
+
+class PassingContactEvidence(BaseModel):
+    contactTimeSeconds: float = Field(ge=0)
+    contactFrameIndex: int = Field(ge=0)
+    departureTimeSeconds: float = Field(ge=0)
+    departureFrameIndex: int = Field(ge=0)
+    kickingFoot: Literal["left", "right"]
+    ballFlight: ShotBallFlight | None = None
+    passingMechanics: ShotMeasurements | None = None
+    actionAssessment: Literal["ground_pass_like", "shot_like", "uncertain"] | None = None
+    secondPlayerDetected: bool = False
+    targetMarked: bool = False
+    targetArrival: PassingTargetArrival | None = None
+    initialPathStraightness: float | None = Field(default=None, ge=0, le=1)
+    techniqueScore: int | None = Field(default=None, ge=0, le=100)
+    outcomeBonus: int = Field(default=0, ge=0, le=5)
+    overallScore: int | None = Field(default=None, ge=0, le=100)
+    technicalBreakdown: list[PassingMetric] = Field(default_factory=list)
+    aiCoachFeedback: str = ""
+    recommendedDrill: str | None = None
+
+
+class PassingAnalysisResponse(PassingContactEvidence):
+    outcome: Literal["completed_pass"] = "completed_pass"
+    receptionTimeSeconds: float = Field(ge=0)
+    receptionFrameIndex: int = Field(ge=0)
+    trackedBallSamples: int = Field(ge=3)
+
+
+class PassingReleaseResponse(PassingContactEvidence):
+    outcome: Literal["release_verified"] = "release_verified"
+    trackedBallSamples: int = Field(ge=1)
+
+
+class PassingTargetResponse(PassingContactEvidence):
+    outcome: Literal["target_reached"] = "target_reached"
+    targetArrival: PassingTargetArrival
+    trackedBallSamples: int = Field(ge=3)
+
+
+PassingResult = PassingAnalysisResponse | PassingTargetResponse | PassingReleaseResponse
 
 
 class ShootingAnalysisResponse(BaseModel):
@@ -139,8 +221,12 @@ class ShootingAnalysisResponse(BaseModel):
     createdAt: datetime
     moduleName: Literal["Football · Shooting Lab"]
     drillName: Literal["Shooting Analysis"]
-    overallScore: int = Field(ge=0, le=100)
-    level: AnalysisLevel
+    overallScore: int | None = Field(default=None, ge=0, le=100)
+    level: AnalysisLevel | None = None
+    techniqueScore: int = Field(ge=0, le=100)
+    actionAssessment: Literal["shot_like"] | None = None
+    ballOutcomeScore: int | None = Field(default=None, ge=0, le=100)
+    ballFlight: ShotBallFlight | None = None
     detectedShots: str
     videoQuality: VideoQuality
     analysisReliability: AnalysisReliability
@@ -158,4 +244,5 @@ class ShootingAnalysisResponse(BaseModel):
     sampledFrames: list[SampledFrameInfo]
     poseAnalysis: PoseAnalysisSummary | None = None
     shotMeasurements: ShotMeasurements | None = None
+    supportFootPractice: SupportFootPracticeMeasurement | None = None
     scoringVersion: str | None = None

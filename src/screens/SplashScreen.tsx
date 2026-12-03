@@ -48,7 +48,7 @@ export function SplashScreen({ go }: ScreenProps) {
             {appMeta.sport}
           </div>
           <p className="text-sm tracking-[0.12em] mt-4" style={{ color: G.muted, fontFamily: "'DM Sans', sans-serif" }}>
-            Analyze your shot. Train smarter.
+            Analyze your shots and passes.
           </p>
         </div>
 
@@ -67,7 +67,7 @@ export function SplashScreen({ go }: ScreenProps) {
 
       <div className="coachai-splash-actions relative px-6 pb-12 space-y-3">
         <button
-          onClick={() => go("dashboard")}
+          onClick={() => go("labs")}
           className="w-full py-[17px] rounded-2xl font-black text-[16px] tracking-[0.12em] uppercase transition-all active:scale-[0.97]"
           style={{
             background: "linear-gradient(90deg, #2EE86B 0%, #1DC959 100%)",
