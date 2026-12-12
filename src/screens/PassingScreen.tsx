@@ -1,15 +1,15 @@
 import { useEffect, useRef, useState, type MouseEvent } from "react";
 import { Header } from "../components";
-import { practicePlans } from "../data/practicePlans";
+import { KickFrameEvidence } from "../components/KickFrameEvidence";
 import { analyzePassingVideo } from "../utils/api";
 import { G } from "../utils/theme";
-import type { AppScreenProps, PassingResult, PassingTarget, PracticePlanId, VideoValidationResult } from "../types";
+import type { AppScreenProps, EstimatedKick, PassingResult, PassingTarget, PracticePlanId, VideoValidationResult } from "../types";
 import { VideoUploadScreen } from "./VideoUploadScreen";
 
 type AnalysisState =
   | { status: "upload" | "processing" }
   | { status: "error"; message: string }
-  | { status: "result"; result: PassingResult };
+  | { status: "result"; result: PassingResult | EstimatedKick };
 
 const cardStyle = { background: G.card, border: `1px solid ${G.border}` };
 const primaryStyle = { background: G.green, color: G.bg };
@@ -86,35 +86,46 @@ export function PassingScreen(props: AppScreenProps) {
         {analysis.status === "error" && (
           <>
             <div className="rounded-2xl p-5 space-y-2" role="alert" style={cardStyle}>
-              <p className="font-bold" style={{ color: G.white }}>Analysis could not be completed</p>
+              <p className="font-bold" style={{ color: G.white }}>Pass analysis feedback</p>
               <p className="text-sm" style={{ color: G.whiteDim }}>{analysis.message}</p>
             </div>
             <button type="button" className="w-full rounded-xl py-3 font-bold" style={primaryStyle} onClick={analyze}>Try Again</button>
+            <button type="button" className="w-full rounded-xl py-3 font-bold" style={{ ...cardStyle, color: G.whiteDim }}
+              onClick={() => { changeVideo(null); returnToUpload(); }}>Choose Another Video</button>
           </>
         )}
-        {analysis.status === "result" && (
+        {analysis.status === "result" && (analysis.result.outcome === "contact_estimated" ? (
           <>
-            <PassingReport result={analysis.result} onOpenPracticePlan={props.onOpenPracticePlan} />
-            <button type="button" className="w-full rounded-xl py-3 font-bold" style={primaryStyle} onClick={() => {
-              changeVideo(null);
-              returnToUpload();
-            }}>
-              Analyze Another Pass
-            </button>
+            <section className="rounded-2xl p-5 space-y-2" role="status" style={cardStyle}>
+              <h2 className="font-bold" style={{ color: G.white }}>Possible kick observed</h2>
+              <p className="text-sm" style={{ color: G.whiteDim }}>
+                Possible {analysis.result.kickingFoot}-foot contact around {analysis.result.contactTimeSeconds.toFixed(2)}s. {analysis.result.detail}
+              </p>
+            </section>
+            {analysis.result.frameReview && <KickFrameEvidence review={analysis.result.frameReview} />}
+            <button type="button" className="w-full rounded-xl py-3 font-bold" style={primaryStyle}
+              onClick={() => { changeVideo(null); returnToUpload(); }}>Choose Another Video</button>
           </>
+        ) : (
+          <PassingReport result={analysis.result} onOpenPracticePlan={props.onOpenPracticePlan} onAnalyzeAgain={() => {
+            changeVideo(null);
+            returnToUpload();
+          }} />
+        )
         )}
       </div>
     </div>
   );
 }
 
-function PassingReport({ result, onOpenPracticePlan }: {
+function PassingReport({ result, onOpenPracticePlan, onAnalyzeAgain }: {
   result: PassingResult;
   onOpenPracticePlan: (id: PracticePlanId) => void;
+  onAnalyzeAgain: () => void;
 }) {
   const reception = result.outcome === "completed_pass"
     ? "Second player controlled the ball"
-    : result.secondPlayerDetected ? "Second player detected · control unverified" : "Second player not detected";
+    : result.secondPlayerDetected ? "Second player detected · control unverified" : "Receiver unverified";
   const targetStatus = result.targetArrival
     ? `Marked target reached at ${result.targetArrival.timeSeconds.toFixed(2)}s`
     : result.targetMarked ? "Marked target · arrival unverified" : null;
@@ -159,15 +170,17 @@ function PassingReport({ result, onOpenPracticePlan }: {
           </div>
         ))}
       </section>}
+      {result.frameReview && <KickFrameEvidence review={result.frameReview} />}
       <section className="rounded-2xl p-5 space-y-2" style={cardStyle}>
-        <h2 className="text-sm font-bold" style={{ color: G.white }}>Coach feedback</h2>
+        <h2 className="text-sm font-bold" style={{ color: G.white }}>AI Coach Feedback</h2>
         <p className="text-sm leading-relaxed" style={{ color: G.whiteDim }}>{result.aiCoachFeedback}</p>
         {result.recommendedDrill && <p className="text-sm leading-relaxed" style={{ color: G.green }}>{result.recommendedDrill}</p>}
-        {!actionUnclear && result.techniqueScore !== null && (
-          <button type="button" className="rounded-xl px-3 py-2 text-sm font-bold" style={primaryStyle}
-            onClick={() => onOpenPracticePlan(practicePlan)}>{practicePlans[practicePlan].title}</button>
-        )}
       </section>
+      <button type="button" className="w-full rounded-xl py-3 font-bold" style={cardStyle} onClick={onAnalyzeAgain}>Analyze Another Pass</button>
+      {!actionUnclear && result.techniqueScore !== null && (
+        <button type="button" className="w-full rounded-xl px-3 py-3 text-sm font-bold" style={primaryStyle}
+          onClick={() => onOpenPracticePlan(practicePlan)}>Improve your passing · Training Sessions</button>
+      )}
     </div>
   );
 }

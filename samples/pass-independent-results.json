@@ -1,0 +1,376 @@
+{
+  "baseline": {
+    "verifiedCorrectContacts": 3,
+    "totalKickClips": 5,
+    "verifiedCorrectPassContacts": 1,
+    "correctPassLabels": 2,
+    "passClips": 3,
+    "unverifiedEstimatesInPassReference": 1,
+    "correctShotLabels": 0,
+    "shotClips": 2,
+    "scoredClips": 1,
+    "wrongScores": 0,
+    "testedClips": 7
+  },
+  "active": {
+    "verifiedCorrectContacts": 3,
+    "totalKickClips": 5,
+    "verifiedCorrectPassContacts": 1,
+    "correctPassLabels": 2,
+    "passClips": 3,
+    "unverifiedEstimatesInPassReference": 1,
+    "correctShotLabels": 0,
+    "shotClips": 2,
+    "scoredClips": 1,
+    "wrongScores": 0,
+    "testedClips": 7
+  },
+  "p03FrameReview": {
+    "rankedShoes": [
+      {
+        "foot": "left",
+        "score": 1.275319,
+        "pixel": [
+          1224.8,
+          672.7
+        ]
+      },
+      {
+        "foot": "right",
+        "score": 0.873702,
+        "pixel": [
+          1383.3,
+          786.7
+        ]
+      }
+    ],
+    "early": [
+      {
+        "frames": [
+          710,
+          711
+        ],
+        "positions": [
+          [
+            1269.0,
+            741.0
+          ],
+          [
+            1233.0,
+            720.0
+          ]
+        ]
+      }
+    ],
+    "late": [
+      {
+        "frames": [
+          711,
+          712
+        ],
+        "positions": [
+          [
+            1311.4,
+            701.4
+          ],
+          [
+            1278.3,
+            694.5
+          ]
+        ]
+      },
+      {
+        "frames": [
+          712,
+          713
+        ],
+        "positions": [
+          [
+            1278.3,
+            694.5
+          ],
+          [
+            1248.8,
+            685.1
+          ]
+        ]
+      },
+      {
+        "frames": [
+          713,
+          714
+        ],
+        "positions": [
+          [
+            1248.8,
+            685.1
+          ],
+          [
+            1225.0,
+            673.0
+          ]
+        ]
+      }
+    ],
+    "joined": false,
+    "trackSupportsBallTurn": false,
+    "joinedSupportsBallTurn": false,
+    "ballTurnFrame": 713
+  },
+  "comparisons": [
+    {
+      "id": "P03-yard-one-touch",
+      "clipSha256": "fb914b7690977dda80496f3c918c554511e8e5b13b91eb459f0bcac9b0a9d389",
+      "oldReference": [
+        710,
+        713
+      ],
+      "revisedReference": [
+        710,
+        713
+      ],
+      "baseline": {
+        "id": "P03-yard-one-touch",
+        "trueAction": "pass",
+        "frame": null,
+        "prediction": "abstain",
+        "estimateInReference": false,
+        "verifiedContact": false,
+        "correctVerifiedContact": false,
+        "scored": false,
+        "techniqueScore": null,
+        "wrongScore": false
+      },
+      "active": {
+        "id": "P03-yard-one-touch",
+        "trueAction": "pass",
+        "frame": null,
+        "prediction": "abstain",
+        "estimateInReference": false,
+        "verifiedContact": false,
+        "correctVerifiedContact": false,
+        "scored": false,
+        "techniqueScore": null,
+        "wrongScore": false
+      },
+      "feedbackBefore": "I followed a visible shoe backward and traced the outgoing ball. I couldn't join the shoe tracks around the possible touch, so I left the pass unscored.",
+      "feedbackAfter": "I compared the visible shoes and checked the best match against the ball's turn. I couldn't verify foot contact, so I left the pass unscored."
+    },
+    {
+      "id": "P04-cone-ground",
+      "clipSha256": "1f2a0ece5c1573c6dc2aa22420a2baa84c8f7ecfa7ab90d3fea8b7f731507d35",
+      "oldReference": [
+        319,
+        321
+      ],
+      "revisedReference": [
+        319,
+        321
+      ],
+      "baseline": {
+        "id": "P04-cone-ground",
+        "trueAction": "pass",
+        "frame": 320,
+        "prediction": "pass",
+        "estimateInReference": true,
+        "verifiedContact": false,
+        "correctVerifiedContact": false,
+        "scored": false,
+        "techniqueScore": null,
+        "wrongScore": false
+      },
+      "active": {
+        "id": "P04-cone-ground",
+        "trueAction": "pass",
+        "frame": 320,
+        "prediction": "pass",
+        "estimateInReference": true,
+        "verifiedContact": false,
+        "correctVerifiedContact": false,
+        "scored": false,
+        "techniqueScore": null,
+        "wrongScore": false
+      },
+      "feedbackBefore": "I matched the ball on both sides of the gap and compared its direction and speed. I followed the ball's appearance through 3 more frames. The ball accelerated near the moving foot. The estimated contact is at 0.501–0.517 s. The left foot swung toward the ball while the right foot stayed steadier. I tracked the ball leaving, but couldn't verify the last foot contact that sent it away. I left your technique unscored. CoachAI couldn't verify that another player received the ball. For solo practice, mark a visible target to check where the ball went.",
+      "feedbackAfter": "I matched the ball on both sides of the gap and compared its direction and speed. I followed the ball's appearance through 3 more frames. The ball accelerated near the moving foot. The estimated contact is at 0.501–0.517 s. The left foot swung toward the ball while the right foot stayed steadier. I tracked the ball leaving, but couldn't verify the last foot contact that sent it away. I left your technique unscored. CoachAI couldn't verify that another player received the ball. For solo practice, mark a visible target to check where the ball went."
+    },
+    {
+      "id": "P05-urban-feed",
+      "clipSha256": "ab376bf0764d569b37c5992a6c24722a83a362146e4f5cd628858eea986a100e",
+      "oldReference": [
+        151,
+        154
+      ],
+      "revisedReference": [
+        151,
+        154
+      ],
+      "baseline": {
+        "id": "P05-urban-feed",
+        "trueAction": "pass",
+        "frame": 152,
+        "prediction": "pass",
+        "estimateInReference": false,
+        "verifiedContact": true,
+        "correctVerifiedContact": true,
+        "scored": true,
+        "techniqueScore": 98,
+        "wrongScore": false
+      },
+      "active": {
+        "id": "P05-urban-feed",
+        "trueAction": "pass",
+        "frame": 152,
+        "prediction": "pass",
+        "estimateInReference": false,
+        "verifiedContact": true,
+        "correctVerifiedContact": true,
+        "scored": true,
+        "techniqueScore": 98,
+        "wrongScore": false
+      },
+      "feedbackBefore": "I matched the ball before and after the kick to the same moving foot. Your support foot appears far from the ball. Try planting a little closer on the next repetition. CoachAI detected a second player but could not verify their control of the ball.",
+      "feedbackAfter": "I matched the ball before and after the kick to the same moving foot. Your support foot appears far from the ball. Try planting a little closer on the next repetition. CoachAI detected a second player but could not verify their control of the ball."
+    },
+    {
+      "id": "S01-goal-rear",
+      "clipSha256": "ebd01d5ac6de552121df9f631c215032144b67609cec735f992503d46126c437",
+      "oldReference": [
+        201,
+        203
+      ],
+      "revisedReference": [
+        201,
+        203
+      ],
+      "baseline": {
+        "id": "S01-goal-rear",
+        "trueAction": "shot",
+        "frame": 202,
+        "prediction": "abstain",
+        "estimateInReference": false,
+        "verifiedContact": true,
+        "correctVerifiedContact": true,
+        "scored": false,
+        "techniqueScore": null,
+        "wrongScore": false
+      },
+      "active": {
+        "id": "S01-goal-rear",
+        "trueAction": "shot",
+        "frame": 202,
+        "prediction": "abstain",
+        "estimateInReference": false,
+        "verifiedContact": true,
+        "correctVerifiedContact": true,
+        "scored": false,
+        "techniqueScore": null,
+        "wrongScore": false
+      },
+      "feedbackBefore": "I tracked the ball leaving your right foot. The ball moved upward in the camera view during the 0.07 s I could track. I couldn't confirm a short ground pass from that path. I left your technique unscored. CoachAI couldn't verify that another player received the ball. For solo practice, mark a visible target to check where the ball went.",
+      "feedbackAfter": "I tracked the ball leaving your right foot. The ball moved upward in the camera view during the 0.07 s I could track. I couldn't confirm a short ground pass from that path. I left your technique unscored. CoachAI couldn't verify that another player received the ball. For solo practice, mark a visible target to check where the ball went."
+    },
+    {
+      "id": "S02-stadium-net",
+      "clipSha256": "bd7a6d34d6620e8649311aaf76641a9b8c9f96c95fc5e643056d63e05d1dfa86",
+      "oldReference": [
+        111,
+        113
+      ],
+      "revisedReference": [
+        111,
+        113
+      ],
+      "baseline": {
+        "id": "S02-stadium-net",
+        "trueAction": "shot",
+        "frame": 112,
+        "prediction": "abstain",
+        "estimateInReference": false,
+        "verifiedContact": true,
+        "correctVerifiedContact": true,
+        "scored": false,
+        "techniqueScore": null,
+        "wrongScore": false
+      },
+      "active": {
+        "id": "S02-stadium-net",
+        "trueAction": "shot",
+        "frame": 112,
+        "prediction": "abstain",
+        "estimateInReference": false,
+        "verifiedContact": true,
+        "correctVerifiedContact": true,
+        "scored": false,
+        "techniqueScore": null,
+        "wrongScore": false
+      },
+      "feedbackBefore": "I tracked the ball leaving your right foot. The ball moved upward in the camera view during the 0.37 s I could track. I couldn't confirm a short ground pass from that path. I left your technique unscored. CoachAI couldn't verify that another player received the ball. For solo practice, mark a visible target to check where the ball went.",
+      "feedbackAfter": "I tracked the ball leaving your right foot. The ball moved upward in the camera view during the 0.37 s I could track. I couldn't confirm a short ground pass from that path. I left your technique unscored. CoachAI couldn't verify that another player received the ball. For solo practice, mark a visible target to check where the ball went."
+    },
+    {
+      "id": "N01-close-dribble",
+      "clipSha256": "2ba0385895b6288249ee15785b65be5ec890ed3433f81b3adb68522204cec8f2",
+      "oldReference": null,
+      "revisedReference": null,
+      "baseline": {
+        "id": "N01-close-dribble",
+        "trueAction": "other",
+        "frame": 117,
+        "prediction": "abstain",
+        "estimateInReference": false,
+        "verifiedContact": false,
+        "correctVerifiedContact": false,
+        "scored": false,
+        "techniqueScore": null,
+        "wrongScore": false
+      },
+      "active": {
+        "id": "N01-close-dribble",
+        "trueAction": "other",
+        "frame": 117,
+        "prediction": "abstain",
+        "estimateInReference": false,
+        "verifiedContact": false,
+        "correctVerifiedContact": false,
+        "scored": false,
+        "techniqueScore": null,
+        "wrongScore": false
+      },
+      "feedbackBefore": "CoachAI tracked the ball leaving, but estimated the contact frame. Keep the kicking foot and ball visible together to get technique feedback. CoachAI couldn't verify that another player received the ball. For solo practice, mark a visible target to check where the ball went.",
+      "feedbackAfter": "CoachAI tracked the ball leaving, but estimated the contact frame. Keep the kicking foot and ball visible together to get technique feedback. CoachAI couldn't verify that another player received the ball. For solo practice, mark a visible target to check where the ball went."
+    },
+    {
+      "id": "N03-approach-only",
+      "clipSha256": "bd9e11e6d75ad4bf8c97766099b9cd08ede10ed49412db1b9fe489c094413b8b",
+      "oldReference": null,
+      "revisedReference": null,
+      "baseline": {
+        "id": "N03-approach-only",
+        "trueAction": "other",
+        "frame": null,
+        "prediction": "abstain",
+        "estimateInReference": false,
+        "verifiedContact": false,
+        "correctVerifiedContact": false,
+        "scored": false,
+        "techniqueScore": null,
+        "wrongScore": false
+      },
+      "active": {
+        "id": "N03-approach-only",
+        "trueAction": "other",
+        "frame": null,
+        "prediction": "abstain",
+        "estimateInReference": false,
+        "verifiedContact": false,
+        "correctVerifiedContact": false,
+        "scored": false,
+        "techniqueScore": null,
+        "wrongScore": false
+      },
+      "feedbackBefore": "I couldn't follow the same ball through the kick, so I couldn't score this pass. Frame the ball a little closer and keep it visible just before and after the kick.",
+      "feedbackAfter": "I couldn't follow the same ball through the kick, so I couldn't score this pass. Frame the ball a little closer and keep it visible just before and after the kick."
+    }
+  ]
+}

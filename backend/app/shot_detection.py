@@ -6,14 +6,18 @@ from math import atan2, degrees, dist, isfinite
 from statistics import median
 from typing import Literal, NamedTuple
 
+from .contact_tracking import FEET, MAX_TRACK_GAP, Foot, ball_fits_pose, contact_stance_verified, foot_ball_distance
+from .contact_tracking import approach_velocity as _approach_velocity, dot as _dot, offset as _offset
+from .contact_tracking import joint_center as _joint_center, project as _project, scale as _scale
+from .contact_tracking import similar_ball_size as _similar_ball_size
 from .models import ShotMeasurements
 from .shot_vision import Ball, FrameObservation, Point
 
 
-Foot = Literal["left", "right"]
 Evidence = Literal["tracked", "short-flight", "occluded", "edge-disappearance"]
-FEET: dict[Foot, tuple[int, int, int]] = {"left": (27, 29, 31), "right": (28, 30, 32)}
-MAX_TRACK_GAP = 0.14
+CONTACT_REACH_TORSO_RATIO = 0.20
+INTERPOLATED_CONTACT_REACH_RADII = 1.35
+MAX_CONTACT_INTERPOLATION_GAP = 0.065
 
 
 class UnscorableShotError(Exception):
@@ -143,32 +147,6 @@ def has_multiple_balls(frames: list[FrameObservation]) -> bool:
     return sum(sum(ball.confidence >= 0.30 and not ball.blurred for ball in frame.balls) > 1 for frame in frames) >= 3
 
 
-def _approach_velocity(
-    preceding: list[FrameObservation], time: float, ball: Ball
-) -> Point | None:
-    samples = [(time, ball)]
-    for frame in reversed(preceding):
-        last_time, last_ball = samples[-1]
-        if last_time - frame.time > MAX_TRACK_GAP:
-            break
-        nearest = min(
-            (candidate for candidate in frame.balls if not candidate.blurred and _similar_ball_size(ball, candidate)),
-            key=lambda candidate: dist(candidate.center, last_ball.center),
-            default=None,
-        )
-        if nearest is not None and dist(nearest.center, last_ball.center) <= max(1.4 * ball.radius, 0.025):
-            samples.append((frame.time, nearest))
-
-    start, first = samples[-1]
-    if len(samples) < 3 or time - start < 0.07:
-        return None
-    velocity = _scale(_offset(ball.center, first.center), 1 / (time - start))
-    if any(dist(item.center, _project(ball.center, velocity, t - time)) > max(ball.radius, 0.008)
-           for t, item in samples):
-        return None
-    return velocity
-
-
 class Flight(NamedTuple):
     start: float
     end: float
@@ -189,16 +167,16 @@ def _flight_from_contact(
 
 
 def _contact_for_flight(
-    frames: list[FrameObservation], flight: Flight, *, recover_flight: bool,
+    frames: list[FrameObservation], flight: Flight, *, recover_flight: bool, pose_before: float | None = None,
 ) -> tuple[float, ShotContact] | None:
     start, end, ball, direction, evidence, outgoing = flight
-    kick = _closest_foot(frames, start, end, ball, direction, evidence)
+    kick = _closest_foot(frames, start, end, ball, direction, evidence, pose_before=pose_before)
     if kick is None and recover_flight and evidence == "occluded":
-        kick = _unique_foot_crossing(frames, start, end, ball, direction)
+        kick = _unique_foot_crossing(frames, start, end, ball, direction, pose_before=pose_before)
     if kick is None:
         return None
     cost, contact = kick
-    return cost, replace(contact, outgoing_ball=outgoing)
+    return cost, replace(contact, outgoing_ball=outgoing, time=contact.frame.time if pose_before is not None else contact.time)
 
 
 def _find_flight(
@@ -366,10 +344,6 @@ def _edge_disappearance(
     return Flight(anchor.time, anchor.time + 0.05, ball, direction, "edge-disappearance")
 
 
-def _similar_ball_size(reference: Ball, other: Ball) -> bool:
-    return 0.5 <= other.radius / reference.radius <= 2
-
-
 def _confirmed_direction(ball: Ball, first: Ball, second: Ball) -> Point | None:
     displacement = dist(second.center, ball.center)
     if not _similar_ball_size(ball, second) or displacement < max(2.5 * ball.radius, 0.020):
@@ -412,9 +386,12 @@ def measure_shot(frames: list[FrameObservation], contact: ShotContact) -> ShotMe
     tilt = degrees(atan2(abs(torso[0]), -torso[1]))
 
     support_foot: Foot = "left" if contact.foot == "right" else "right"
-    support_point = _joint_center(contact.frame, FEET[support_foot][1], FEET[support_foot][2])
+    ankle, heel, toe = FEET[support_foot]
+    support_point = _joint_center(contact.frame, heel, toe)
     ball_ground = (contact.ball.center[0], contact.ball.center[1] + contact.ball.radius)
     plant_distance = dist(support_point, ball_ground) / torso_length if support_point is not None else None
+    support_joints = (ankle, *(index for index in (heel, toe) if contact.frame.joint(index) is not None))
+    stance_verified = plant_distance is not None and contact_stance_verified(frames, contact.frame, support_joints)
 
     follow_through = None
     if contact.evidence in ("tracked", "short-flight"):
@@ -430,6 +407,7 @@ def measure_shot(frames: list[FrameObservation], contact: ShotContact) -> ShotMe
         torsoTiltDegrees=round(tilt, 1),
         followThroughTorsoLengths=round(follow_through, 3) if follow_through is not None else None,
         preContactSwingTorsoLengths=round(swing, 3) if swing is not None else None,
+        stanceVerified=stance_verified,
     )
 
 
@@ -476,24 +454,25 @@ def _closest_foot(
     first_moving_time: float,
     ball: Ball,
     direction: Point,
-    evidence: Evidence,
+    evidence: Evidence, *, pose_before: float | None = None,
 ) -> tuple[float, ShotContact] | None:
     middle = (last_ball_time + first_moving_time) / 2
     nearest: dict[Foot, tuple[float, ShotContact]] = {}
     for frame in frames:
         if not last_ball_time - 0.045 <= frame.time <= first_moving_time + 0.045:
             continue
+        if pose_before is not None and frame.time >= pose_before:
+            continue
         hip = _joint_center(frame, 23, 24)
         shoulder = _joint_center(frame, 11, 12)
         if hip is None or shoulder is None:
             continue
         torso_length = dist(hip, shoulder)
-        if torso_length < 0.025:
+        if torso_length < 0.025 or not ball_fits_pose(ball, torso_length):
             continue
-        reach = ball.radius + 0.20 * torso_length
-        for foot, (ankle, _, toe) in FEET.items():
-            distance = min((dist(point, ball.center) for index in (ankle, toe)
-                            if (point := frame.joint(index)) is not None), default=float("inf"))
+        reach = ball.radius + CONTACT_REACH_TORSO_RATIO * torso_length
+        for foot in FEET:
+            distance = foot_ball_distance(frame, ball, foot)
             if distance > reach:
                 continue
             cost = distance / reach + 2 * abs(frame.time - middle)
@@ -504,7 +483,8 @@ def _closest_foot(
     ranked = []
     for foot in FEET:
         if foot not in nearest:
-            crossing = _interpolated_foot(frames, foot, last_ball_time, first_moving_time, ball, direction, evidence)
+            crossing = _interpolated_foot(frames, foot, last_ball_time, first_moving_time, ball, direction, evidence,
+                                          pose_before=pose_before)
             if crossing is not None:
                 nearest[foot] = crossing
     for foot, (cost, contact) in nearest.items():
@@ -515,9 +495,40 @@ def _closest_foot(
             continue
         ranked.append((cost - min(0.6, max(0, drive) / (3 * ball.radius)), contact))
     ranked.sort(key=lambda candidate: candidate[0])
+    if evidence == "short-flight" and len(ranked) == 2:
+        # A nearby planted foot can win on distance even while the other foot swings through the ball.
+        swinging = _swing_past_planted_foot(frames, ranked, ball, direction)
+        if swinging is not None:
+            return swinging
     if not ranked or (len(ranked) == 2 and ranked[1][0] - ranked[0][0] < 0.20):
         return None
     return ranked[0]
+
+
+def _swing_past_planted_foot(
+    frames: list[FrameObservation], ranked: list[tuple[float, ShotContact]], ball: Ball, direction: Point,
+) -> tuple[float, ShotContact] | None:
+    first, second = ranked
+    at = min(first[1].frame, second[1].frame, key=lambda frame: abs(frame.time - first[1].time))
+    before = next((frame for frame in reversed(frames) if frame.time < at.time), None)
+    after = next((frame for frame in frames if frame.time > at.time), None)
+    if before is None or after is None or max(at.time - before.time, after.time - at.time) > MAX_CONTACT_INTERPOLATION_GAP:
+        return None
+
+    evidence = {}
+    for _, contact in ranked:
+        ankle, _, toe = FEET[contact.foot]
+        if any(frame.joint(ankle) is None or frame.joint(toe) is None for frame in (before, at, after)):
+            return None
+        start, middle, end = (_joint_center(frame, ankle, toe) for frame in (before, at, after))
+        if start is None or middle is None or end is None or foot_ball_distance(at, ball, contact.foot) > ball.radius:
+            return None
+        evidence[contact.foot] = (_offset(middle, start), _offset(end, middle))
+    for candidate, other in ((first, second), (second, first)):
+        if (all(_dot(step, direction) >= 0.75 * ball.radius for step in evidence[candidate[1].foot])
+                and all(dist(step, (0.0, 0.0)) <= 0.60 * ball.radius for step in evidence[other[1].foot])):
+            return candidate
+    return None
 
 
 def _foot_passes_ball(frames: list[FrameObservation], foot: Foot, middle: float, ball: Ball, direction: Point) -> bool:
@@ -531,10 +542,12 @@ def _foot_passes_ball(frames: list[FrameObservation], foot: Foot, middle: float,
 
 
 def _unique_foot_crossing(
-    frames: list[FrameObservation], start: float, end: float, ball: Ball, direction: Point
+    frames: list[FrameObservation], start: float, end: float, ball: Ball, direction: Point, *,
+    pose_before: float | None = None,
 ) -> tuple[float, ShotContact] | None:
     crossings = [crossing for foot in FEET
-                 if (crossing := _interpolated_foot(frames, foot, start, end, ball, direction, "occluded")) is not None]
+                 if (crossing := _interpolated_foot(frames, foot, start, end, ball, direction, "occluded",
+                                                   pose_before=pose_before)) is not None]
     if len(crossings) != 1:
         return None
     cost, contact = crossings[0]
@@ -543,6 +556,7 @@ def _unique_foot_crossing(
     if _joint_center(contact.frame, heel, toe) is None:
         # The estimated contact is between frames. Use the nearest complete pose for measurements.
         nearby = [frame for frame in frames if abs(frame.time - contact.time) <= 0.04
+                  and (pose_before is None or frame.time < pose_before)
                   and _joint_center(frame, heel, toe) is not None
                   and _joint_center(frame, 23, 24) is not None
                   and _joint_center(frame, 11, 12) is not None]
@@ -553,13 +567,13 @@ def _unique_foot_crossing(
 
 def _interpolated_foot(
     frames: list[FrameObservation], foot: Foot, start: float, end: float,
-    ball: Ball, direction: Point, evidence: Evidence,
+    ball: Ball, direction: Point, evidence: Evidence, *, pose_before: float | None = None,
 ) -> tuple[float, ShotContact] | None:
     best = None
     ankle, _, toe = FEET[foot]
     for before, after in zip(frames, frames[1:]):
         gap = after.time - before.time
-        if gap > 0.065 or before.time > end + 0.04 or after.time < start - 0.04:
+        if gap > MAX_CONTACT_INTERPOLATION_GAP or before.time > end + 0.04 or after.time < start - 0.04:
             continue
         for joint in (ankle, toe):
             origin, finish = before.joint(joint), after.joint(joint)
@@ -572,13 +586,17 @@ def _interpolated_foot(
             if not 0 < fraction < 1:
                 continue
             distance = dist(ball.center, _project(origin, travel, fraction))
-            if distance > 1.35 * ball.radius:
+            reach = INTERPOLATED_CONTACT_REACH_RADII * ball.radius
+            if distance > reach:
                 continue
             time = before.time + fraction * gap
             frame = before if fraction < 0.5 else after
-            if _joint_center(frame, 23, 24) is None or _joint_center(frame, 11, 12) is None:
+            if pose_before is not None and (frame.time >= pose_before or time >= pose_before):
                 continue
-            cost = distance / (1.35 * ball.radius) + 0.15 + 2 * abs(time - (start + end) / 2)
+            hip, shoulder = _joint_center(frame, 23, 24), _joint_center(frame, 11, 12)
+            if hip is None or shoulder is None or not ball_fits_pose(ball, dist(hip, shoulder)):
+                continue
+            cost = distance / reach + 0.15 + 2 * abs(time - (start + end) / 2)
             if best is None or cost < best[0]:
                 best = (cost, ShotContact(max(start, min(end, time)), foot, frame, ball, direction, evidence))
     return best
@@ -618,26 +636,3 @@ def _measure_follow_through(
         return None
     value = median(sorted(distance for _, distance in movement)[-3:])
     return value if isfinite(value) else None
-
-
-def _joint_center(frame: FrameObservation, left: int, right: int) -> Point | None:
-    first, second = frame.joint(left), frame.joint(right)
-    if first is None or second is None:
-        return first if second is None else second
-    return ((first[0] + second[0]) / 2, (first[1] + second[1]) / 2)
-
-
-def _offset(point: Point, origin: Point) -> Point:
-    return (point[0] - origin[0], point[1] - origin[1])
-
-
-def _scale(point: Point, factor: float) -> Point:
-    return (point[0] * factor, point[1] * factor)
-
-
-def _project(origin: Point, vector: Point, factor: float) -> Point:
-    return (origin[0] + vector[0] * factor, origin[1] + vector[1] * factor)
-
-
-def _dot(first: Point, second: Point) -> float:
-    return first[0] * second[0] + first[1] * second[1]

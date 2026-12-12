@@ -17,6 +17,12 @@ const passingChecklist = [
   "Include the receiver or target if you want to check the outcome",
 ];
 
+const firstTouchChecklist = [
+  "Show a moving ball arriving at your foot",
+  "A pass, wall rebound, or self-juggle works",
+  "Keep the receiver, both feet, and the ball visible",
+];
+
 export function VideoUploadScreen({
   go,
   selectedVideoValidation,
@@ -25,7 +31,7 @@ export function VideoUploadScreen({
   onStartAnalysis,
   drill = "shooting",
   extra,
-}: AppScreenProps & { drill?: "shooting" | "passing"; extra?: ReactNode }) {
+}: AppScreenProps & { drill?: "shooting" | "passing" | "first-touch"; extra?: ReactNode }) {
   const galleryInputRef = useRef<HTMLInputElement>(null);
   const cameraInputRef = useRef<HTMLInputElement>(null);
   const [isReadingVideo, setIsReadingVideo] = useState(false);
@@ -33,6 +39,7 @@ export function VideoUploadScreen({
   const metadata = selectedVideoValidation?.metadata ?? null;
   const isValidVideo = selectedVideoValidation?.isValid ?? false;
   const isPassing = drill === "passing";
+  const isFirstTouch = drill === "first-touch";
 
   async function handleFileChange(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
@@ -68,8 +75,8 @@ export function VideoUploadScreen({
 
   return (
     <div className="flex flex-col h-full">
-      <Header title="Upload Video" sub={isPassing ? "Passing analysis" : "Single-shot analysis"}
-        onBack={() => go(isPassing ? "labs" : "shooting-guide")} />
+      <Header title="Upload Video" sub={isFirstTouch ? "First-touch analysis" : isPassing ? "Passing analysis" : "Single-shot analysis"}
+        onBack={() => go(drill === "shooting" ? "shooting-guide" : "labs")} />
       <div className="coachai-scroll-content flex-1 overflow-y-auto px-5 space-y-4" style={{ scrollbarWidth: "none" }}>
         <input ref={galleryInputRef} type="file" accept="video/*" className="hidden" onChange={handleFileChange} />
         <input ref={cameraInputRef} type="file" accept="video/*" capture="environment" className="hidden" onChange={handleFileChange} />
@@ -144,7 +151,9 @@ export function VideoUploadScreen({
                   {isPassing ? "MP4 recommended" : "Video files only"} · {SHOOTING_VIDEO_DURATION_LABEL}
                 </p>
                 <p className="text-[10px] max-w-[240px] leading-relaxed" style={{ color: G.muted }}>
-                  {isPassing ? "Choose a short clip of your ground pass." : "Choose a short shooting clip for the AI technique analysis preview."}
+                  {isFirstTouch ? "Choose a clip where a moving ball reaches your foot."
+                    : isPassing ? "Choose a short clip of your ground pass."
+                    : "Choose a short shooting clip for the AI technique analysis preview."}
                 </p>
               </>
             )}
@@ -175,7 +184,7 @@ export function VideoUploadScreen({
           <p className="text-[10px] font-black tracking-widest uppercase mb-3" style={{ color: G.muted }}>
             Pre-upload Checklist
           </p>
-          {(isPassing ? passingChecklist : checklist).map((item) => (
+          {(isFirstTouch ? firstTouchChecklist : isPassing ? passingChecklist : checklist).map((item) => (
             <div key={item} className="flex items-center gap-3">
               <div
                 className="w-4 h-4 rounded-full flex items-center justify-center flex-shrink-0 transition-all"

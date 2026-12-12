@@ -1,0 +1,131 @@
+{
+  "frameNumbering": "Zero-based indices in the original source recording",
+  "clips": [
+    {
+      "id": "P03-yard-one-touch",
+      "sourceUrl": "https://www.pexels.com/video/group-of-people-playing-a-soccer-ball-5235877/",
+      "sourceFrameRange": [
+        704,
+        729
+      ],
+      "contactFrames": [
+        710,
+        713
+      ],
+      "class": "pass",
+      "scorablePose": false,
+      "group": "pexels-yard-friends",
+      "recordingSha256": "ac8c55669466b3dce90370ce2fac10c6562875454a2c3168f28092fe1336d948",
+      "clipSha256": "fb914b7690977dda80496f3c918c554511e8e5b13b91eb459f0bcac9b0a9d389",
+      "initialContactFrames": [
+        713,
+        717
+      ],
+      "file": "clips/P03-yard-one-touch.mp4"
+    },
+    {
+      "id": "P04-cone-ground",
+      "sourceUrl": "https://www.pexels.com/video/kids-training-with-balls-11124338/",
+      "sourceFrameRange": [
+        290,
+        443
+      ],
+      "contactFrames": [
+        319,
+        321
+      ],
+      "class": "pass",
+      "scorablePose": true,
+      "group": "pexels-dirt-training",
+      "recordingSha256": "062aa4e74a0f6f339762780afa535cab1fa799e0aac29cbed2f90178e743e3e7",
+      "clipSha256": "1f2a0ece5c1573c6dc2aa22420a2baa84c8f7ecfa7ab90d3fea8b7f731507d35",
+      "initialContactFrames": [
+        323,
+        326
+      ],
+      "file": "clips/P04-cone-ground.mp4"
+    },
+    {
+      "id": "P05-urban-feed",
+      "sourceUrl": "https://www.pexels.com/video/youth-soccer-training-session-on-urban-field-33145638/",
+      "sourceFrameRange": [
+        122,
+        263
+      ],
+      "contactFrames": [
+        151,
+        154
+      ],
+      "class": "pass",
+      "scorablePose": true,
+      "group": "pexels-urban-forza",
+      "recordingSha256": "1b572b8741599e3f7671837961cd43d8a956d62a0a1c7170805b207e18668f19",
+      "clipSha256": "ab376bf0764d569b37c5992a6c24722a83a362146e4f5cd628858eea986a100e",
+      "file": "clips/P05-urban-feed.mp4"
+    },
+    {
+      "id": "S01-goal-rear",
+      "sourceUrl": "https://mixkit.co/free-stock-video/soccer-training-session-15195/",
+      "sourceFrameRange": [
+        187,
+        241
+      ],
+      "contactFrames": [
+        201,
+        203
+      ],
+      "class": "shot",
+      "scorablePose": false,
+      "group": "mixkit-youth-outdoor",
+      "recordingSha256": "821a48983144445798807d06e7f36144b82ddc03e527b3f56a9383c3565bb5de",
+      "clipSha256": "ebd01d5ac6de552121df9f631c215032144b67609cec735f992503d46126c437",
+      "file": "clips/S01-goal-rear.mp4"
+    },
+    {
+      "id": "S02-stadium-net",
+      "sourceUrl": "https://www.pexels.com/video/soccer-athlete-practicing-in-stadium-field-30112803/",
+      "sourceFrameRange": [
+        62,
+        180
+      ],
+      "contactFrames": [
+        111,
+        113
+      ],
+      "class": "shot",
+      "scorablePose": false,
+      "group": "pexels-stadium-solo",
+      "recordingSha256": "d57ac20df7fcbbc27c2a4a30d4e369d3034ef9e8d1c7bbfd56605aeec06583d5",
+      "clipSha256": "bd7a6d34d6620e8649311aaf76641a9b8c9f96c95fc5e643056d63e05d1dfa86",
+      "file": "clips/S02-stadium-net.mp4"
+    },
+    {
+      "id": "N01-close-dribble",
+      "sourceUrl": "https://www.pexels.com/video/football-training-18234770/",
+      "sourceFrameRange": [
+        73,
+        166
+      ],
+      "class": "other",
+      "scorablePose": false,
+      "group": "pexels-indoor-cones",
+      "recordingSha256": "89ee440462f742733c567d9a8e9abdcf1cd5b6089cf3eda5f1c8d89098fb1c6c",
+      "clipSha256": "2ba0385895b6288249ee15785b65be5ec890ed3433f81b3adb68522204cec8f2",
+      "file": "clips/N01-close-dribble.mp4"
+    },
+    {
+      "id": "N03-approach-only",
+      "sourceUrl": "https://www.pexels.com/video/youth-soccer-team-training-outdoors-36956165/",
+      "sourceFrameRange": [
+        98,
+        127
+      ],
+      "class": "other",
+      "scorablePose": false,
+      "group": "pexels-yellow-training",
+      "recordingSha256": "1361e66c6f171f0b62f314afc12ea9d645a1f1a2cea8cf895328ec3c4c34d3e1",
+      "clipSha256": "bd9e11e6d75ad4bf8c97766099b9cd08ede10ed49412db1b9fe489c094413b8b",
+      "file": "clips/N03-approach-only.mp4"
+    }
+  ]
+}

@@ -173,7 +173,7 @@ export function DashboardScreen({ go, onClearSelectedVideo }: Pick<AppScreenProp
             <Lock size={16} color={G.muted} className="flex-shrink-0" />
             <div>
               <p className="text-[12px] font-semibold" style={{ color: G.whiteDim }}>
-                Dribbling and First Touch modules coming soon
+                Dribbling module coming soon
               </p>
             </div>
           </div>

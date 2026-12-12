@@ -1,0 +1,88 @@
+{
+  "features": [
+    {
+      "clip": "01-01.mov",
+      "sourceGroup": "mendeley-v2",
+      "shot": true,
+      "imageDirectionDegrees": 86.1,
+      "preContactSwingTorsoLengths": 0.962
+    },
+    {
+      "clip": "02-04.mov",
+      "sourceGroup": "mendeley-v2",
+      "shot": true,
+      "imageDirectionDegrees": 59.9,
+      "preContactSwingTorsoLengths": 1.175
+    },
+    {
+      "clip": "04-02.mov",
+      "sourceGroup": "mendeley-v2",
+      "shot": true,
+      "imageDirectionDegrees": 60.1,
+      "preContactSwingTorsoLengths": 1.392
+    },
+    {
+      "clip": "07-03.mov",
+      "sourceGroup": "mendeley-v2",
+      "shot": true,
+      "imageDirectionDegrees": 109.9,
+      "preContactSwingTorsoLengths": 1.257
+    },
+    {
+      "clip": "10-03.mov",
+      "sourceGroup": "mendeley-v2",
+      "shot": true,
+      "imageDirectionDegrees": 58.5,
+      "preContactSwingTorsoLengths": 0.863
+    },
+    {
+      "clip": "11-02.mov",
+      "sourceGroup": "mendeley-v2",
+      "shot": true,
+      "imageDirectionDegrees": 66.7,
+      "preContactSwingTorsoLengths": 0.669
+    },
+    {
+      "clip": "19-08.mov",
+      "sourceGroup": "mendeley-v2",
+      "shot": true,
+      "imageDirectionDegrees": 84.8,
+      "preContactSwingTorsoLengths": 1.219
+    },
+    {
+      "clip": "23_freekick.mp4",
+      "sourceGroup": "soccerkicks-23",
+      "shot": true,
+      "imageDirectionDegrees": 31.4,
+      "preContactSwingTorsoLengths": 1.844
+    },
+    {
+      "clip": "01-coach-duran-pas.mp4",
+      "sourceGroup": "fa-coach-a",
+      "shot": false,
+      "imageDirectionDegrees": 38.1,
+      "preContactSwingTorsoLengths": 0.569
+    },
+    {
+      "clip": "03-genc-oyuncu-geri-pas.mp4",
+      "sourceGroup": "fa-coach-a",
+      "shot": false,
+      "imageDirectionDegrees": -178.9,
+      "preContactSwingTorsoLengths": 0.351
+    },
+    {
+      "clip": "04-yandan-pas-gosterimi.mp4",
+      "sourceGroup": "fa-coach-a",
+      "shot": false,
+      "imageDirectionDegrees": -8.4,
+      "preContactSwingTorsoLengths": 0.6
+    },
+    {
+      "clip": "08-ajax-yerden-pas.mp4",
+      "sourceGroup": "ajax-4",
+      "shot": false,
+      "imageDirectionDegrees": 3.9,
+      "preContactSwingTorsoLengths": 0.442
+    }
+  ]
+}

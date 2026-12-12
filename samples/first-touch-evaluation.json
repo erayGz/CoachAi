@@ -1,0 +1,10 @@
+{
+  "source": "https://www.pexels.com/video/guys-passing-football-to-each-other-5449927/",
+  "timeReference": "Seconds within the prepared clip. Times are manually marked; the two framing variants share one event.",
+  "clips": [
+    {"file": "01-tek-alici-kontrollu.mp4", "event": "place-and-control", "sourceFrameStart": 60, "sourceFrameEnd": 99, "contactSeconds": [0.801, 0.901], "foot": "left"},
+    {"file": "02-ayni-temas-genis-kadraj.mp4", "event": "place-and-control", "sourceFrameStart": 60, "sourceFrameEnd": 99, "contactSeconds": [0.801, 0.901], "foot": "left"},
+    {"file": "03-tek-alici-diger-ayak.mp4", "event": "other-foot-control", "sourceFrameStart": 308, "sourceFrameEnd": 355, "contactSeconds": [1.124, 1.324], "foot": "right"},
+    {"file": "04-hizli-tek-dokunus-genis-kadraj.mp4", "event": "one-touch-return", "sourceFrameStart": 455, "sourceFrameEnd": 510, "contactSeconds": [1.034, 1.101]}
+  ]
+}

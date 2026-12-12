@@ -56,13 +56,14 @@ export function SupportFootPracticeCard({ measurement, onUpload }: {
 
       {practice?.step === "retest" && (
         <>
-          <p className="text-[13px]">Record a new shot with the same player, kicking foot and camera position. Keep both feet and the ball in view.</p>
+          <p className="text-[13px] font-bold" role="status">Practice complete</p>
+          <p className="text-[13px]">If you want a comparison later, use a shot from the same player, kicking foot and camera position.</p>
           {retestIssue && <p className="text-[12px]" role="status">{retestIssue}</p>}
           {measurement === null && <p className="text-[12px]" role="status">The support-foot gap could not be measured in this clip.</p>}
           {measurement && !retestIssue ? (
             <PracticeButton onClick={() => update({ ...practice, step: "comparison", retest: measurement })}>Compare shots from the same setup</PracticeButton>
           ) : (
-            <PracticeButton onClick={onUpload}>Upload a new shot</PracticeButton>
+            <PracticeButton onClick={onUpload}>Optional video comparison</PracticeButton>
           )}
           {measurement && measurement.videoFingerprint !== practice.baseline.videoFingerprint && (
             <button type="button" className="text-[12px] underline" onClick={() => update({ step: "practice", baseline: measurement })}>Start a new practice with this clip</button>

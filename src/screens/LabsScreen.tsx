@@ -1,4 +1,4 @@
-import { ArrowRightLeft, ChevronRight, ListChecks, Target } from "lucide-react";
+import { ArrowRightLeft, ChevronRight, Footprints, ListChecks, Target } from "lucide-react";
 import { BottomNav, FieldGrid, Header } from "../components";
 import type { ScreenProps } from "../types";
 import { G } from "../utils/theme";
@@ -6,7 +6,8 @@ import { G } from "../utils/theme";
 const labs = [
   { id: "shooting-guide", icon: Target, title: "Shooting Lab", detail: "Analyze one shot and review your kicking technique." },
   { id: "passing", icon: ArrowRightLeft, title: "Pass Lab", detail: "Analyze one ground pass to a teammate or a target." },
-  { id: "training", icon: ListChecks, title: "Training Plans", detail: "Practice finishing or passing and record a new attempt." },
+  { id: "first-touch", icon: Footprints, title: "First Touch Lab", detail: "Review how you receive and control one rolling ball." },
+  { id: "training", icon: ListChecks, title: "Training Sessions", detail: "Choose a shooting or passing drill and track completed sessions." },
 ] as const;
 
 export function LabsScreen({ go }: ScreenProps) {

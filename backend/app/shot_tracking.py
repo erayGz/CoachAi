@@ -2,11 +2,18 @@ from collections.abc import Iterator
 from dataclasses import dataclass, replace
 from math import atan2, degrees, dist
 
+from .contact_tracking import visible_ball
+from .contact_tracking import dot as _dot, offset as _offset, project as _project, scale as _scale
 from .models import ShotBallFlight
 from .shot_detection import (
-    ShotContact, _closest_foot, _dot, _offset, _project, _scale, _unique_foot_crossing,
+    CONTACT_REACH_TORSO_RATIO, FEET, INTERPOLATED_CONTACT_REACH_RADII, MAX_CONTACT_INTERPOLATION_GAP,
+    ShotContact, _closest_foot, _joint_center, _unique_foot_crossing,
 )
 from .shot_vision import Ball, FrameObservation, Point
+
+
+CONTACT_POSE_WINDOW = 0.13
+CONTACT_JOINTS = tuple(index for ankle, _, toe in FEET.values() for index in (ankle, toe))
 
 
 @dataclass(frozen=True)
@@ -20,9 +27,10 @@ class FlightTrack:
 
 def observe_ball_flight(frames: list[FrameObservation], contact: ShotContact) -> ShotBallFlight | None:
     """Measure the visible part of the selected ball's initial path in image coordinates."""
-    outgoing = [(time, ball) for time, ball in contact.outgoing_ball
-                if time >= contact.time and not ball.motion_only and not ball.blurred]
-    outgoing = extend_ball_observations(frames, outgoing, until=contact.time + 0.60)
+    return summarize_ball_flight(observed_ball_path(frames, contact))
+
+
+def summarize_ball_flight(outgoing: list[tuple[float, Ball]]) -> ShotBallFlight | None:
     if len(outgoing) < 3 or outgoing[-1][0] - outgoing[0][0] < 0.055:
         return None
     first_time, first = outgoing[0]
@@ -35,6 +43,12 @@ def observe_ball_flight(frames: list[FrameObservation], contact: ShotContact) ->
         imageDirectionDegrees=round(degrees(atan2(-dy, dx)), 1),
         projectedTravelBallDiameters=round(dist(first.center, last.center) / (2 * first.radius), 2),
     )
+
+
+def observed_ball_path(frames: list[FrameObservation], contact: ShotContact) -> list[tuple[float, Ball]]:
+    seeds = [(time, ball) for time, ball in contact.outgoing_ball
+             if time >= contact.time and visible_ball(ball)]
+    return extend_ball_observations(frames, seeds, until=contact.time + 0.60)
 
 
 def extend_ball_observations(
@@ -55,7 +69,7 @@ def extend_ball_observations(
         expected = _project(previous.center, velocity, gap)
         tolerance = max(1.4 * previous.radius, 0.009, 0.28 * dist(previous.center, expected))
         matches = [
-            ball for ball in frame.balls if not ball.motion_only and not ball.blurred
+            ball for ball in frame.balls if visible_ball(ball)
             and 0.55 <= ball.radius / previous.radius <= 1.65
             and dist(ball.center, expected) <= tolerance
             and _dot(_offset(ball.center, previous.center), velocity) > 0
@@ -68,7 +82,7 @@ def extend_ball_observations(
     return outgoing
 
 
-def flight_tracks(frames: list[FrameObservation], radius: float | None = None) -> Iterator[FlightTrack]:
+def flight_tracks(frames: list[FrameObservation], radius: float | None = None, *, short_motion: bool = False) -> Iterator[FlightTrack]:
     """Link three distinct observations using timestamps and approximately constant image velocity."""
     if radius is None:
         candidates = [tuple(ball for ball in frame.balls if not ball.motion_only) for frame in frames]
@@ -87,7 +101,7 @@ def flight_tracks(frames: list[FrameObservation], radius: float | None = None) -
                         continue
                     velocity = _scale(_offset(second.center, first.center), 1 / gap)
                     speed = dist(velocity, (0, 0))
-                    if not 0.24 <= speed <= 2.2:
+                    if not (0.055 if short_motion else 0.24) <= speed <= 2.2:
                         continue
                     for k in range(j + 1, len(frames)):
                         elapsed = frames[k].time - frames[j].time
@@ -103,7 +117,8 @@ def flight_tracks(frames: list[FrameObservation], radius: float | None = None) -
                                 continue
                             confidence = (first.confidence + second.confidence + third.confidence) / 3
                             travel = _offset(third.center, first.center)
-                            if _dot(travel, velocity) <= 0 or dist(travel, (0, 0)) < max(0.018, 2 * first.radius):
+                            minimum_travel = max(0.005, 1.15 * first.radius) if short_motion else max(0.018, 2 * first.radius)
+                            if _dot(travel, velocity) <= 0 or dist(travel, (0, 0)) < minimum_travel:
                                 continue
                             yield FlightTrack(frame.time, first, _scale(travel, 1 / (gap + elapsed)),
                                               residual / tolerance - confidence,
@@ -116,8 +131,15 @@ def track_local_contact(frames: list[FrameObservation], anchor_time: float) -> S
     for i, frame in enumerate(frames):
         if abs(frame.time - anchor_time) > 0.48:
             continue
+        contact_min, contact_max = frame.time - 0.012, frame.time + 0.32
+        # A flight can only lead to a contact pose within this union of pose windows.
+        possible_poses = [sample for sample in frames
+                          if contact_min - CONTACT_POSE_WINDOW - 1e-9 <= sample.time
+                          <= contact_max + CONTACT_POSE_WINDOW + 1e-9]
         for ball in frame.balls:
             if ball.motion_only or ball.blurred or ball.confidence < 0.18:
+                continue
+            if not _foot_can_reach_ball(possible_poses, ball):
                 continue
             rest_radius = max(0.007, 0.9 * ball.radius)
             if not any(0.025 <= frame.time - prior.time <= 0.20
@@ -136,7 +158,7 @@ def track_local_contact(frames: list[FrameObservation], anchor_time: float) -> S
                 velocity = track.velocity
                 backtrack = _dot(_offset(track.ball.center, ball.center), velocity) / _dot(velocity, velocity)
                 when = track.start - backtrack
-                if not 0.015 <= backtrack <= 0.24 or not frame.time - 0.012 <= when <= frame.time + 0.32:
+                if not 0.015 <= backtrack <= 0.24 or not contact_min <= when <= contact_max:
                     continue
                 residual = dist(ball.center, _project(track.ball.center, velocity, -backtrack))
                 if residual > max(0.008, ball.radius):
@@ -147,7 +169,7 @@ def track_local_contact(frames: list[FrameObservation], anchor_time: float) -> S
                        for after in frames[i + 1:]):
                     continue
                 direction = _scale(velocity, 1 / dist(velocity, (0, 0)))
-                window = [sample for sample in frames if abs(sample.time - when) <= 0.13]
+                window = [sample for sample in frames if abs(sample.time - when) <= CONTACT_POSE_WINDOW]
                 start, end = max(frame.time, when - 0.035), when + 0.035
                 foot = (_closest_foot(window, start, end, ball, direction, "occluded")
                         or _unique_foot_crossing(window, start, end, ball, direction))
@@ -167,3 +189,30 @@ def track_local_contact(frames: list[FrameObservation], anchor_time: float) -> S
                 or dist(best.ball.center, other.ball.center) > max(0.02, 2 * best.ball.radius)):
             return None
     return best
+
+
+def _foot_can_reach_ball(frames: list[FrameObservation], ball: Ball) -> bool:
+    """Keep any anchor a later direct or interpolated foot contact could use."""
+    epsilon = 1e-9
+    for frame in frames:
+        hip, shoulder = _joint_center(frame, 23, 24), _joint_center(frame, 11, 12)
+        if hip is None or shoulder is None:
+            continue
+        reach = ball.radius + CONTACT_REACH_TORSO_RATIO * dist(hip, shoulder)
+        if any((point := frame.joint(joint)) is not None and dist(point, ball.center) <= reach + epsilon
+               for joint in CONTACT_JOINTS):
+            return True
+
+    reach = INTERPOLATED_CONTACT_REACH_RADII * ball.radius
+    for before, after in zip(frames, frames[1:]):
+        if after.time - before.time > MAX_CONTACT_INTERPOLATION_GAP:
+            continue
+        for joint in CONTACT_JOINTS:
+            origin, finish = before.joint(joint), after.joint(joint)
+            if origin is None or finish is None or origin == finish:
+                continue
+            step = _offset(finish, origin)
+            fraction = _dot(_offset(ball.center, origin), step) / _dot(step, step)
+            if 0 < fraction < 1 and dist(ball.center, _project(origin, step, fraction)) <= reach + epsilon:
+                return True
+    return False

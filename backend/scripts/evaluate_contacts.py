@@ -15,7 +15,7 @@ from fastapi import HTTPException
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app.main import _analyze_video
-from app.models import ShootingContactResponse, UploadedFileMetadata
+from app.models import EstimatedKickResponse, ShootingContactResponse, UploadedFileMetadata
 from app.shot_detection import UnscorableShotError
 from app.video_processing import InvalidVideoError, VideoMetadataExtractionError, extract_video_timeline
 
@@ -88,7 +88,6 @@ def evaluate_clip(row: dict[str, str], root: Path, touches: dict[str, list[int]]
                   csv_matches_manual=manual[0] <= csv_frame <= manual[1] if manual and csv_frame is not None else None,
                   reference_seconds=[times[i] for i in reference] if reference else None)
 
-    prediction = {"outcome": "detected_shot" if row["expected"] == "shot" else "false_detection"}
     try:
         analysis = _analyze_video(str(path), upload, timeline=timeline)
     except HTTPException as exc:
@@ -99,25 +98,41 @@ def evaluate_clip(row: dict[str, str], root: Path, touches: dict[str, list[int]]
             return {**result, "outcome": outcome if exc.status_code == 422 else "error",
                     "status": exc.status_code, "detail": exc.detail}
         time, foot = contact.time, contact.foot
-        prediction.update(status=exc.status_code, detail=exc.detail)
+        prediction = contact_prediction(row["expected"], status=exc.status_code, detail=exc.detail,
+                                        verification="verified" if contact.foot_verified else "frame_estimate")
+        frame_index = contact.frame.index
     else:
-        if isinstance(analysis, ShootingContactResponse):
+        review = analysis.frameReview
+        frame_index = review.contact.frameIndex if review else None
+        if isinstance(analysis, EstimatedKickResponse):
             time, foot = analysis.contactTimeSeconds, analysis.kickingFoot
-            prediction.update(status=200, detail=analysis.detail, contact_only=True,
-                              ball_flight=analysis.ballFlight.model_dump() if analysis.ballFlight else None)
+            frame_index = analysis.contactFrameIndex
+            prediction = contact_prediction(row["expected"], status=200, detail=analysis.detail,
+                                            verification="frame_estimate", response_kind="contact_estimated")
+        elif isinstance(analysis, ShootingContactResponse):
+            time, foot = analysis.contactTimeSeconds, analysis.kickingFoot
+            verification = review.verification if review else "verified" if foot is not None else None
+            prediction = contact_prediction(row["expected"], status=200, detail=analysis.detail,
+                                            verification=verification, action=analysis.actionAssessment)
+            prediction["ball_flight"] = analysis.ballFlight.model_dump() if analysis.ballFlight else None
         else:
             shot = analysis.shotMeasurements
             if shot is None:
                 return {**result, "outcome": "error", "detail": "Successful response did not include shot measurements."}
             time, foot = shot.contactTimeSeconds, shot.kickingFoot
-            prediction.update(
+            prediction = dict(
+                outcome="detected_shot" if row["expected"] == "shot" else "false_detection",
+                response_kind="technique_report", contact_verification=review.verification if review else "verified",
+                action_assessment=analysis.actionAssessment,
                 status=200, scoring_version=analysis.scoringVersion, score=analysis.overallScore,
                 technique_score=analysis.techniqueScore, ball_outcome_score=analysis.ballOutcomeScore,
                 ball_flight=analysis.ballFlight.model_dump() if analysis.ballFlight else None,
                 coverage=[len(analysis.technicalBreakdown), analysis.techniqueMetricsTotal], focus=analysis.mainFocus,
                 breakdown={part.label: part.status for part in analysis.technicalBreakdown}, measurements=shot.model_dump(),
             )
-    predicted = nearest_frame(times, time)
+    predicted = frame_index if frame_index is not None else nearest_frame(times, time)
+    if not 0 <= predicted < len(times):
+        return {**result, "outcome": "error", "detail": "Predicted contact is outside the decoded video."}
     result.update(prediction, predicted_frame=predicted, contact_seconds=round(time, 3), kicking_foot=foot)
     if reference is not None and row["expected"] == "shot":
         start, end = reference
@@ -128,16 +143,30 @@ def evaluate_clip(row: dict[str, str], root: Path, touches: dict[str, list[int]]
     return result
 
 
+def contact_prediction(expected: str, *, status: int, detail: str, verification: str | None,
+                       action: str | None = None, response_kind: str = "contact_only") -> dict:
+    if action == "ground_pass_like":
+        outcome = "missed_shot" if expected == "shot" else "true_negative"
+    else:
+        outcome = "unconfirmed_shot" if expected == "shot" else "unconfirmed_control"
+    return dict(outcome=outcome, status=status, detail=detail, contact_only=True, response_kind=response_kind,
+                contact_verification=verification, action_assessment=action)
+
+
 def summarize(results: list[dict], tolerance: int) -> dict:
     timings = [row for row in results if "frame_offset" in row]
     offsets = [abs(row["frame_offset"]) for row in timings]
-    labeled_feet = [row for row in results if row["outcome"] == "detected_shot" and row["expected_foot"]]
-    feet = [row for row in labeled_feet if row["kicking_foot"] is not None]
+    labeled_feet = [row for row in results if row["expected"] == "shot" and row["expected_foot"]]
+    feet = [row for row in labeled_feet if row.get("kicking_foot") is not None
+            and row.get("contact_verification") == "verified"]
     counts = Counter(row["outcome"] for row in results)
     return {"clips": len(results), "detected_shots": counts["detected_shot"], "missed_shots": counts["missed_shot"],
-            "detected_unscorable": sum(row["outcome"] == "detected_shot" and (row["status"] == 422 or row.get("contact_only", False))
-                                       for row in results),
+            "detected_unscorable": sum(row["expected"] == "shot" and row.get("contact_only", False) for row in results),
+            "unconfirmed_shots": counts["unconfirmed_shot"], "unconfirmed_controls": counts["unconfirmed_control"],
             "false_detections": counts["false_detection"], "true_negatives": counts["true_negative"], "errors": counts["error"],
+            "verified_contact_samples": sum(row.get("contact_verification") == "verified" for row in timings),
+            "estimated_contact_samples": sum(row.get("contact_verification") == "frame_estimate" for row in timings),
+            "technique_reports": sum(row.get("response_kind") == "technique_report" for row in results),
             "timing_samples": len(timings), "mean_absolute_frame_error": round(mean(offsets), 2) if offsets else None,
             "median_absolute_frame_error": median(offsets) if offsets else None,
             "median_absolute_error_ms": round(median(abs(row["contact_error_ms"]) for row in timings), 1) if timings else None,
@@ -174,6 +203,7 @@ def main() -> int:
     args.output.write_text(json.dumps({"summary": summary, "clips": results}, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(summary, indent=2))
     failures = (summary["missed_shots"] + summary["false_detections"]
+                + summary["unconfirmed_shots"] + summary["unconfirmed_controls"]
                 + summary["timing_samples"] - summary["within_tolerance"]
                 + summary["foot_samples"] - summary["foot_matches"] + summary["foot_unverified"])
     return int(summary["errors"] > 0 or (args.strict and failures > 0))

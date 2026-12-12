@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
 import { AlertTriangle, Check, Upload } from "lucide-react";
 import { FieldGrid, GlowOrb } from "../components";
+import { KickFrameEvidence } from "../components/KickFrameEvidence";
 import { analyzeShootingVideo, type ShootingContactResult } from "../utils/api";
 import { SHOOTING_VIDEO_DURATION_LABEL } from "../utils/video";
 import { G } from "../utils/theme";
-import type { AppScreenProps } from "../types";
+import type { AppScreenProps, EstimatedKick, KickFrameReview } from "../types";
 
 const processingSteps = [
   "Uploading video",
@@ -18,11 +19,11 @@ const ANALYSIS_DURATION_MS = 2400;
 const RESULT_DELAY_MS = 300;
 const backendErrorMessage = "Analysis could not be completed. Please make sure the backend is running and try again.";
 
-export function ProcessingScreen({ go, selectedVideo, currentAnalysisSession, onCompleteAnalysis }: AppScreenProps) {
+export function ProcessingScreen({ go, selectedVideo, currentAnalysisSession, onCompleteAnalysis, onOpenPracticePlan }: AppScreenProps) {
   const [progress, setProgress] = useState(0);
   const [attempt, setAttempt] = useState(0);
   const [analysisError, setAnalysisError] = useState("");
-  const [contactOnly, setContactOnly] = useState<ShootingContactResult>();
+  const [contactOnly, setContactOnly] = useState<ShootingContactResult | EstimatedKick>();
   const step = Math.min(Math.floor((progress / 100) * processingSteps.length), processingSteps.length - 1);
   const canProcess = Boolean(selectedVideo?.file && currentAnalysisSession?.status === "processing");
 
@@ -110,6 +111,19 @@ export function ProcessingScreen({ go, selectedVideo, currentAnalysisSession, on
     );
   }
 
+  if (contactOnly?.outcome === "contact_estimated") {
+    return (
+      <ProcessingGate
+        title="Possible kick observed"
+        detail={`Possible ${contactOnly.kickingFoot}-foot contact around ${contactOnly.contactTimeSeconds.toFixed(2)}s. ${contactOnly.detail}`}
+        buttonLabel="Back to Upload"
+        onAction={() => go("video-upload")}
+        feedback
+        frameReview={contactOnly.frameReview}
+      />
+    );
+  }
+
   if (contactOnly) {
     const strike = contactOnly.kickingFoot ? `${contactOnly.kickingFoot}-foot contact` : "ball contact";
     const flight = contactOnly.ballFlight
@@ -117,11 +131,15 @@ export function ProcessingScreen({ go, selectedVideo, currentAnalysisSession, on
       : "";
     return (
       <ProcessingGate
-        title={contactOnly.actionAssessment ? "Kick observed" : "Shot detected"}
+        title={!contactOnly.kickingFoot ? "Possible kick observed" : contactOnly.actionAssessment ? "Kick observed" : "Shot detected"}
         detail={`Estimated ${strike} at ${contactOnly.contactTimeSeconds.toFixed(2)}s. ${contactOnly.detail}${flight}`}
         buttonLabel="Back to Upload"
         onAction={() => go("video-upload")}
+        feedback
+        onTraining={() => onOpenPracticePlan(contactOnly.actionAssessment === "ground_pass_like" ? "passing-gate" : "first-shot")}
+        trainingLabel={contactOnly.actionAssessment === "ground_pass_like" ? "Passing Training Sessions" : "Shooting Training Sessions"}
         success
+        frameReview={contactOnly.frameReview}
       />
     );
   }
@@ -129,12 +147,13 @@ export function ProcessingScreen({ go, selectedVideo, currentAnalysisSession, on
   if (analysisError) {
     return (
       <ProcessingGate
-        title="Analysis failed"
+        title="Shooting analysis feedback"
         detail={analysisError}
         buttonLabel="Try Again"
         onAction={() => setAttempt((currentAttempt) => currentAttempt + 1)}
         secondaryButtonLabel="Back to Upload"
         onSecondaryAction={() => go("video-upload")}
+        feedback
       />
     );
   }
@@ -229,7 +248,11 @@ function ProcessingGate({
   onAction,
   secondaryButtonLabel,
   onSecondaryAction,
+  onTraining,
+  trainingLabel,
+  feedback = false,
   success = false,
+  frameReview,
 }: {
   title: string;
   detail: string;
@@ -237,7 +260,11 @@ function ProcessingGate({
   onAction: () => void;
   secondaryButtonLabel?: string;
   onSecondaryAction?: () => void;
+  onTraining?: () => void;
+  trainingLabel?: string;
+  feedback?: boolean;
   success?: boolean;
+  frameReview?: KickFrameReview | null;
 }) {
   return (
     <div
@@ -253,8 +280,10 @@ function ProcessingGate({
         <h2 className="text-[24px] font-black uppercase" style={{ fontFamily: "'Barlow Condensed', sans-serif", color: G.white }}>
           {title}
         </h2>
-        <p className="text-[12px] mt-2 leading-relaxed" style={{ color: G.muted }}>{detail}</p>
+        {feedback && <h3 className="mt-3 text-sm font-bold" style={{ color: G.white }}>AI Coach Feedback</h3>}
+        <p className="text-[12px] mt-2 leading-relaxed" style={{ color: feedback ? G.whiteDim : G.muted }}>{detail}</p>
       </div>
+      {frameReview && <KickFrameEvidence review={frameReview} />}
       <div className="relative flex flex-col gap-2 w-full">
         <button
           onClick={onAction}
@@ -273,6 +302,8 @@ function ProcessingGate({
             {secondaryButtonLabel}
           </button>
         )}
+        {onTraining && <button type="button" className="w-full rounded-2xl px-5 py-3 text-sm font-bold" onClick={onTraining}
+          style={{ background: G.greenDim, color: G.green, border: `1px solid ${G.greenBorder}` }}>{trainingLabel}</button>}
       </div>
     </div>
   );

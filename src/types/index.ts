@@ -5,6 +5,7 @@ export type Screen =
   | "training"
   | "shooting-guide"
   | "passing"
+  | "first-touch"
   | "video-upload"
   | "processing"
   | "results"
@@ -13,8 +14,9 @@ export type Screen =
 
 export type Navigate = (screen: Screen) => void;
 
-export type PracticePlanId = "wing-finishing" | "shooting-support-foot" | "shooting-posture" | "shooting-finish"
-  | "passing-gate" | "passing-support-foot" | "passing-posture";
+export type PracticePlanId = "first-shot" | "wing-finishing" | "shooting-support-foot" | "shooting-posture" | "shooting-finish"
+  | "first-time-finish" | "finish-under-pressure" | "passing-gate" | "passing-support-foot" | "passing-posture"
+  | "pass-into-stride" | "one-touch-passing" | "pass-through-pressure";
 
 export type ScreenProps = {
   go: Navigate;
@@ -130,11 +132,48 @@ export type ShotBallFlight = {
 
 export type PassingTarget = { x: number; y: number; timeSeconds: number };
 
+export type KickReviewFrame = { frameIndex: number; timeSeconds: number; jpegBase64: string | null };
+export type KickFrameReview = {
+  verification: "verified" | "frame_estimate";
+  before: KickReviewFrame | null;
+  contact: KickReviewFrame;
+  departure: KickReviewFrame | null;
+};
+
+export type FirstTouchResult = {
+  outcome: "controlled" | "directed" | "redirected" | "got_away" | "unclear";
+  receivingFoot: "left" | "right";
+  contactTimeSeconds: number;
+  stance?: {
+    torsoLeanDegrees: number | null;
+    receivingKneeBendDegrees: number | null;
+    oppositeKneeBendDegrees: number | null;
+    feetSpacingTorsoLengths: number | null;
+    qualityScore?: number | null;
+    feedback?: string | null;
+  };
+  speedReductionPercent: number;
+  ballSeparationTorsoLengths: number | null;
+  feedback: string;
+  frameReview: KickFrameReview | null;
+};
+
+export type EstimatedKick = {
+  outcome: "contact_estimated";
+  contactTimeSeconds: number;
+  contactFrameIndex: number;
+  firstDepartureSeconds: number;
+  kickingFoot: "left" | "right";
+  detail: string;
+  frameReview?: KickFrameReview | null;
+};
+
 export type PassingResult = {
   outcome: "completed_pass" | "target_reached" | "release_verified";
   kickingFoot: "left" | "right";
   contactTimeSeconds: number;
   departureTimeSeconds: number;
+  frameReview?: KickFrameReview | null;
   receptionTimeSeconds?: number;
   secondPlayerDetected: boolean;
   targetMarked: boolean;
@@ -164,6 +203,7 @@ export type ShootingAnalysisResult = {
   techniqueScore?: number;
   ballOutcomeScore?: number | null;
   ballFlight?: ShotBallFlight | null;
+  frameReview?: KickFrameReview | null;
   detectedShots: number | string;
   totalShots?: number;
   videoQuality: VideoQuality;
@@ -187,7 +227,7 @@ export type ShootingAnalysisResult = {
 type ShootingTechniqueResult = Omit<ShootingAnalysisResult, "overallScore" | "level"> & {
   overallScore: null;
   level: null;
-  techniqueScore: number;
+  techniqueScore: number | null;
 };
 
 export type AnalysisResult = ShootingAnalysisResult | ShootingTechniqueResult;

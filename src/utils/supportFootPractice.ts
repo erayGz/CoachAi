@@ -9,7 +9,7 @@ export type SupportFootPractice = {
 
 const storageKey = "coachai.supportFootPractice";
 
-function isMeasurement(value: unknown): value is SupportFootPracticeMeasurement {
+export function isSupportFootMeasurement(value: unknown): value is SupportFootPracticeMeasurement {
   if (!value || typeof value !== "object") return false;
   const measurement = value as Partial<SupportFootPracticeMeasurement>;
   return typeof measurement.distanceTorsoLengths === "number"
@@ -23,12 +23,12 @@ function isMeasurement(value: unknown): value is SupportFootPracticeMeasurement 
 export function getSupportFootPractice(): SupportFootPractice | null {
   try {
     const stored = JSON.parse(window.localStorage.getItem(storageKey) ?? "null");
-    if (!isMeasurement(stored?.baseline)) return null;
+    if (!isSupportFootMeasurement(stored?.baseline)) return null;
     const baseline = stored.baseline;
     if (stored.step === "practice" || stored.step === "retest") {
       return { step: stored.step, baseline };
     }
-    if (stored.step === "comparison" && isMeasurement(stored.retest) && !getRetestIssue(baseline, stored.retest)) {
+    if (stored.step === "comparison" && isSupportFootMeasurement(stored.retest) && !getRetestIssue(baseline, stored.retest)) {
       return { step: "comparison", baseline, retest: stored.retest };
     }
   } catch {

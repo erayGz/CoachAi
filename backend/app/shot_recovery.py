@@ -1,5 +1,5 @@
 from bisect import bisect_left, bisect_right
-from dataclasses import replace
+from dataclasses import dataclass, replace
 import logging
 from math import dist
 
@@ -16,7 +16,8 @@ from .shot_detection import (
     has_multiple_balls,
     measure_shot,
 )
-from .shot_vision import FrameObservation, InferenceRegion, Point, ShotVisionError, observe_video, scout_small_balls
+from .shot_vision import FrameObservation, InferenceRegion, Point, ShotVisionError, _restore_frame_coordinates, observe_video, scout_small_balls
+from .shot_short_release import recover_short_release
 from .shot_tracking import flight_tracks, track_local_contact
 from .video_processing import VideoTimeline
 
@@ -26,24 +27,35 @@ FOOT_INDEXES = tuple(index for ankle, _, toe in FEET.values() for index in (ankl
 RecoveryResult = tuple[list[FrameObservation], ShotContact, ShotMeasurements | None]
 
 
+@dataclass(frozen=True)
+class SmallBallRecovery:
+    region: InferenceRegion
+    result: RecoveryResult
+
+
 def recover_shot(
-    path: str, timeline: VideoTimeline, original: list[FrameObservation]
+    path: str, timeline: VideoTimeline, original: list[FrameObservation],
+    *, scans: list[list[FrameObservation]] | None = None,
 ) -> RecoveryResult | None:
+    short_release = recover_short_release(path, timeline, original)
+    if short_release is not None:
+        return short_release
     foot_regions = _foot_regions(original)
     for seed, regions in (("ball", _candidate_regions(original)), ("foot", foot_regions)):
         logger.info("Shot recovery seed=%s regions=%d", seed, len(regions))
-        result = _recover_regions(path, timeline, original, regions, seed)
+        result = _recover_regions(path, timeline, original, regions, seed, scans)
         if result is not None:
             return result
-    recovered = _recover_regions(path, timeline, original, [*_flight_regions(original), *foot_regions], "track")
+    recovered = _recover_regions(path, timeline, original, [*_flight_regions(original), *foot_regions], "track", scans)
     if recovered is not None:
         return recovered
-    return _recover_small_ball(path, timeline, original)
+    small_ball = recover_small_ball(path, timeline, original, scans=scans)
+    return small_ball.result if small_ball is not None else None
 
 
 def _recover_regions(
     path: str, timeline: VideoTimeline, original: list[FrameObservation],
-    regions: list[tuple[InferenceRegion, float]], seed: str,
+    regions: list[tuple[InferenceRegion, float]], seed: str, observed_scans: list[list[FrameObservation]] | None,
 ) -> RecoveryResult | None:
     recovered = []
     for region, anchor_time in regions:
@@ -52,6 +64,8 @@ def _recover_regions(
         for scan in scans:
             try:
                 frames = observe_video(path, timeline, scan)
+                if observed_scans is not None:
+                    observed_scans.append(frames)
                 if scan.track_motion:
                     contact = track_local_contact(frames, anchor_time)
                     if contact is None:
@@ -81,7 +95,7 @@ def _recover_regions(
     latest = max(recovered, key=lambda result: result[1].time)[1]
     earliest = min(result[1].time for result in recovered)
     if latest.time - earliest > 0.25 and not has_multiple_balls(original):
-        raise UnscorableShotError("More than one possible strike was detected. Upload a clip with a single shot.")
+        raise UnscorableShotError("More than one possible strike was detected. Upload a clip with a single shot.", recoverable=False)
     latest_event = [result for result in recovered if latest.time - result[1].time <= 0.15
                     and dist(latest.ball.center, result[1].ball.center) <= max(0.035, 2.5 * latest.ball.radius)]
     return min(latest_event, key=lambda result: result[1].limited_ball_track)
@@ -141,14 +155,19 @@ def _zoom_seeds(frames: list[FrameObservation]) -> list[tuple[float, Point, floa
     return selected
 
 
-def _recover_small_ball(path: str, timeline: VideoTimeline, original: list[FrameObservation]) -> RecoveryResult | None:
-    try:
-        scout = scout_small_balls(path, timeline)
-    except ShotVisionError:
-        logger.info("Small-ball search was unavailable", exc_info=True)
-        return None
+def recover_small_ball(
+    path: str, timeline: VideoTimeline, original: list[FrameObservation],
+    *, scout: list[FrameObservation] | None = None, scans: list[list[FrameObservation]] | None = None,
+) -> SmallBallRecovery | None:
+    """Recover a locally confirmed kick and retain the crop for later analysis."""
+    if scout is None:
+        try:
+            scout = scout_small_balls(path, timeline)
+        except ShotVisionError:
+            logger.info("Small-ball search was unavailable", exc_info=True)
+            return None
     metadata = timeline.metadata
-    measured: list[tuple[float, RecoveryResult]] = []
+    measured: list[tuple[float, SmallBallRecovery]] = []
     original_by_index = {frame.index: frame for frame in original}
     flight_seeds = []
     for region, when in _flight_regions(original):
@@ -185,6 +204,9 @@ def _recover_small_ball(path: str, timeline: VideoTimeline, original: list[Frame
 
         for reuse_pose, observations in ((True, full_pose), (False, frames)):
             observations = _focus_kicker(observations, ball_position, when)
+            if scans is not None:
+                scans.append([_restore_frame_coordinates(frame, left, top, crop_edge, metadata.width, metadata.height)
+                              for frame in observations])
             try:
                 contact = find_single_contact(observations, recover_flight=True, use_frame_edges=False)
             except UnscorableShotError:
@@ -199,15 +221,16 @@ def _recover_small_ball(path: str, timeline: VideoTimeline, original: list[Frame
             except UnscorableShotError:
                 measurements = None
             logger.info("Small-ball recovery time=%.3f anchor=%.3f foot_verified=%s", contact.time, when, contact.foot_verified)
-            measured.append((timing_gap, (observations, contact, measurements)))
+            measured.append((timing_gap, SmallBallRecovery(crop, (observations, contact, measurements))))
             break
 
     if not measured:
         return None
-    last = max(result[1].time for _, result in measured)
-    if last - min(result[1].time for _, result in measured) > 0.25 and not has_multiple_balls(original):
-        raise UnscorableShotError("More than one possible strike was detected. Upload a clip with a single shot.")
-    return min((item for item in measured if last - item[1][1].time <= 0.15), key=lambda item: item[0])[1]
+    last = max(recovery.result[1].time for _, recovery in measured)
+    if last - min(recovery.result[1].time for _, recovery in measured) > 0.25 and not has_multiple_balls(original):
+        raise UnscorableShotError("More than one possible strike was detected. Upload a clip with a single shot.", recoverable=False)
+    latest = [(gap, recovery) for gap, recovery in measured if last - recovery.result[1].time <= 0.15]
+    return min(latest, key=lambda item: item[0])[1]
 
 
 def _feet_overlap_at_ball(frames: list[FrameObservation], contact: ShotContact) -> bool:

@@ -1,5 +1,6 @@
 import { useState, type ComponentType } from "react";
 import { DashboardScreen } from "../screens/DashboardScreen";
+import { FirstTouchScreen } from "../screens/FirstTouchScreen";
 import { HistoryScreen } from "../screens/HistoryScreen";
 import { LabsScreen } from "../screens/LabsScreen";
 import { PassingScreen } from "../screens/PassingScreen";
@@ -26,6 +27,7 @@ const screenComponents: Record<Screen, ComponentType<AppScreenProps>> = {
   training: TrainingScreen,
   "shooting-guide": ShootingGuideScreen,
   passing: PassingScreen,
+  "first-touch": FirstTouchScreen,
   "video-upload": VideoUploadScreen,
   processing: ProcessingScreen,
   results: ResultsScreen,

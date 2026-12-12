@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from bisect import bisect_left, bisect_right
 from contextlib import ExitStack
 from dataclasses import dataclass, replace
 from math import ceil, dist, isfinite
@@ -15,6 +16,7 @@ from .video_processing import VideoTimeline
 MAX_ANALYSIS_FPS = 30
 MAX_INFERENCE_EDGE = 960
 MIN_JOINT_VISIBILITY = 0.55
+FULL_FRAME_BALL_THRESHOLD = 0.25
 
 Point = tuple[float, float]
 PoseJoints = tuple[Point | None, ...]
@@ -57,6 +59,7 @@ class InferenceRegion:
     ball_threshold: float = 0.25
     track_motion: bool = False
     keep_crop_coordinates: bool = False
+    native_frame_rate: bool = False
 
     def bounds(self, width: int, height: int) -> tuple[int, int, int, int]:
         edge = max(width, height)
@@ -90,7 +93,7 @@ def observe_video(
         ball_options = vision.ObjectDetectorOptions(
             base_options=mp.tasks.BaseOptions(model_asset_path=str(BALL_MODEL_PATH)),
             running_mode=vision.RunningMode.VIDEO,
-            score_threshold=region.ball_threshold if region is not None else 0.25,
+            score_threshold=region.ball_threshold if region is not None else FULL_FRAME_BALL_THRESHOLD,
             max_results=8 if region is not None else -1,
             category_allowlist=["sports ball"],
         )
@@ -99,7 +102,7 @@ def observe_video(
             landmarker = models.enter_context(vision.PoseLandmarker.create_from_options(pose_options))
             detector = models.enter_context(vision.ObjectDetector.create_from_options(ball_options))
             observations = []
-            reduce_frame_rate = timeline.metadata.fps > MAX_ANALYSIS_FPS
+            reduce_frame_rate = timeline.metadata.fps > MAX_ANALYSIS_FPS and not (region and region.native_frame_rate)
             next_sample_time = 0.0
             last_timestamp = -1
             previous_gray = None
@@ -124,13 +127,7 @@ def observe_video(
                     full_height, full_width = frame.shape[:2]
                     left, top, right, bottom = region.bounds(full_width, full_height)
                     frame = frame[top:bottom, left:right]
-                edge = max(frame.shape[:2])
-                if edge > MAX_INFERENCE_EDGE:
-                    scale = MAX_INFERENCE_EDGE / edge
-                    frame = cv2.resize(frame, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
-                if region is not None and region.keep_crop_coordinates and edge < 320:
-                    scale = 320 / edge
-                    frame = cv2.resize(frame, None, fx=scale, fy=scale, interpolation=cv2.INTER_LINEAR)
+                frame = _resize_for_inference(frame, upscale=region is not None and region.keep_crop_coordinates)
                 rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
                 image = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb)
                 poses = landmarker.detect_for_video(image, timestamp).pose_landmarks
@@ -151,6 +148,107 @@ def observe_video(
         raise
     except (ImportError, AttributeError, OSError, RuntimeError, ValueError, cv2.error) as exc:
         raise ShotVisionError("OpenCV or MediaPipe could not complete inference.") from exc
+    finally:
+        capture.release()
+
+
+def observe_pose_backwards(
+    path: str, timeline: VideoTimeline, region: InferenceRegion,
+) -> list[FrameObservation]:
+    """Initialize pose tracking in the last visible frames of a short region."""
+    first = bisect_left(timeline.frame_times, region.start)
+    last = bisect_right(timeline.frame_times, region.end)
+    first = max(first, last - 32)
+    if first >= last:
+        return []
+    capture = cv2.VideoCapture(path)
+    try:
+        if not capture.isOpened() or not capture.set(cv2.CAP_PROP_POS_FRAMES, first):
+            return []
+        crops = []
+        width, height = timeline.metadata.width, timeline.metadata.height
+        left, top, right, bottom = region.bounds(width, height)
+        for index in range(first, last):
+            ok, frame = capture.read()
+            if not ok:
+                return []
+            crop = _resize_for_inference(frame[top:bottom, left:right], upscale=True)
+            crops.append((index, cv2.cvtColor(crop, cv2.COLOR_BGR2RGB)))
+
+        import mediapipe as mp
+
+        vision = mp.tasks.vision
+        options = vision.PoseLandmarkerOptions(
+            base_options=mp.tasks.BaseOptions(model_asset_path=str(POSE_MODEL_PATH)),
+            running_mode=vision.RunningMode.VIDEO,
+            num_poses=2,
+        )
+        observations = []
+        timestamp = -1
+        with vision.PoseLandmarker.create_from_options(options) as landmarker:
+            for index, rgb in reversed(crops):
+                time = timeline.frame_times[index]
+                timestamp = max(timestamp + 1, round(1000 * (timeline.frame_times[last - 1] - time)))
+                image = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb)
+                poses = landmarker.detect_for_video(image, timestamp).pose_landmarks
+                frame = _observe_frame(index, time, rgb.shape[:2], poses, ())
+                observations.append(_restore_frame_coordinates(frame, left, top, max(right - left, bottom - top),
+                                                               width, height))
+        return observations[::-1]
+    except (ImportError, AttributeError, OSError, RuntimeError, ValueError, cv2.error) as error:
+        raise ShotVisionError("Could not track the pose backwards through the contact window.") from error
+    finally:
+        capture.release()
+
+
+def _resize_for_inference(frame, *, upscale: bool = False):
+    edge = max(frame.shape[:2])
+    if edge > MAX_INFERENCE_EDGE:
+        scale = MAX_INFERENCE_EDGE / edge
+        return cv2.resize(frame, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
+    if upscale and edge < 320:
+        scale = 320 / edge
+        return cv2.resize(frame, None, fx=scale, fy=scale, interpolation=cv2.INTER_LINEAR)
+    return frame
+
+
+def observe_flipped_balls(path: str, timeline: VideoTimeline, indices: set[int]) -> list[FrameObservation]:
+    """Re-read selected frames at their decoded indices and return ball coordinates in the original view."""
+    if not indices:
+        return []
+    capture = cv2.VideoCapture(path)
+    try:
+        if not capture.isOpened():
+            raise ShotVisionError("OpenCV could not reopen the video for the ball retry.")
+        import mediapipe as mp
+
+        vision = mp.tasks.vision
+        options = vision.ObjectDetectorOptions(
+            base_options=mp.tasks.BaseOptions(model_asset_path=str(BALL_MODEL_PATH)),
+            running_mode=vision.RunningMode.IMAGE,
+            score_threshold=FULL_FRAME_BALL_THRESHOLD,
+            max_results=8,
+            category_allowlist=["sports ball"],
+        )
+        observations = []
+        with vision.ObjectDetector.create_from_options(options) as detector:
+            for index, time in enumerate(timeline.frame_times[:max(indices) + 1]):
+                if not capture.grab():
+                    break
+                if index not in indices:
+                    continue
+                ok, frame = capture.retrieve()
+                if not ok:
+                    continue
+                rgb = cv2.cvtColor(cv2.flip(_resize_for_inference(frame), 1), cv2.COLOR_BGR2RGB)
+                image = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb)
+                result = _observe_frame(index, time, rgb.shape[:2], (), detector.detect(image).detections)
+                width, _ = result.image_size
+                balls = tuple(replace(ball, center=(width - ball.center[0], ball.center[1])) for ball in result.balls)
+                observations.append(replace(result, balls=balls))
+        return observations
+    except (ImportError, AttributeError, OSError, RuntimeError, ValueError, cv2.error) as exc:
+        raise ShotVisionError("Local ball retry could not complete inference.") from exc
     finally:
         capture.release()
 

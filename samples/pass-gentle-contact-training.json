@@ -1,0 +1,130 @@
+{
+  "featureOrder": [
+    "foot_ball_proximity",
+    "signed_step_into_contact",
+    "signed_step_through_contact"
+  ],
+  "description": "Detector measurements from paired kicking and support feet at hand-reviewed pass contact frames.",
+  "rows": [
+    {
+      "clip": "P03",
+      "group": "fa-coach-a",
+      "label": 1,
+      "features": [
+        -0.497522,
+        0.834151,
+        0.456231
+      ]
+    },
+    {
+      "clip": "P03",
+      "group": "fa-coach-a",
+      "label": 0,
+      "features": [
+        -1.318945,
+        -0.021722,
+        0.127793
+      ]
+    },
+    {
+      "clip": "P04",
+      "group": "fa-coach-a",
+      "label": 1,
+      "features": [
+        -0.698708,
+        0.090416,
+        0.473159
+      ]
+    },
+    {
+      "clip": "P04",
+      "group": "fa-coach-a",
+      "label": 0,
+      "features": [
+        -1.590044,
+        -0.1457,
+        -0.411024
+      ]
+    },
+    {
+      "clip": "P09",
+      "group": "SoccerTechDB",
+      "label": 1,
+      "features": [
+        -0.323803,
+        -0.091473,
+        0.17829
+      ]
+    },
+    {
+      "clip": "P09",
+      "group": "SoccerTechDB",
+      "label": 0,
+      "features": [
+        -1.358221,
+        -0.263856,
+        0.056801
+      ]
+    },
+    {
+      "clip": "L01",
+      "group": "SoccerTechDB",
+      "label": 1,
+      "features": [
+        -0.887462,
+        0.080684,
+        0.652317
+      ]
+    },
+    {
+      "clip": "L01",
+      "group": "SoccerTechDB",
+      "label": 0,
+      "features": [
+        -0.182453,
+        0.140882,
+        -0.318719
+      ]
+    },
+    {
+      "clip": "L02",
+      "group": "Growing Football saha serisi",
+      "label": 1,
+      "features": [
+        -0.502213,
+        0.882282,
+        0.709667
+      ]
+    },
+    {
+      "clip": "L02",
+      "group": "Growing Football saha serisi",
+      "label": 0,
+      "features": [
+        -1.212045,
+        -0.325117,
+        -0.011414
+      ]
+    },
+    {
+      "clip": "L06",
+      "group": "Junior Matildas Core Skills",
+      "label": 1,
+      "features": [
+        -0.221001,
+        0.260141,
+        -0.050895
+      ]
+    },
+    {
+      "clip": "L06",
+      "group": "Junior Matildas Core Skills",
+      "label": 0,
+      "features": [
+        -0.179008,
+        0.732882,
+        -0.059845
+      ]
+    }
+  ]
+}

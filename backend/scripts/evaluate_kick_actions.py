@@ -57,10 +57,17 @@ def evaluate(case):
     payload = result.model_dump(mode="json")
     measurements = payload.get("shotMeasurements") or payload.get("passingMechanics") or {}
     when = payload.get("contactTimeSeconds", measurements.get("contactTimeSeconds"))
-    relevant = {"status": 200, "actionAssessment": payload.get("actionAssessment"), "contactTimeSeconds": when,
+    relevant = {"status": 200, "outcome": payload.get("outcome"),
+                "actionAssessment": payload.get("actionAssessment"), "contactTimeSeconds": when,
                 "techniqueIssued": payload.get("techniqueScore") is not None, "techniqueScore": payload.get("techniqueScore"),
                 "drillIssued": bool(payload.get("supportFootPractice") or payload.get("recommendedDrill") or payload.get("recommendedTraining")),
                 "practiceMeasurement": payload.get("supportFootPractice"), "detail": payload.get("detail")}
+    if review := payload.get("frameReview"):
+        relevant["frameReview"] = {"verification": review["verification"], **{
+            phase: {"frameIndex": item["frameIndex"], "timeSeconds": item["timeSeconds"],
+                    "previewAvailable": item["jpegBase64"] is not None} if item else None
+            for phase in ("before", "contact", "departure") for item in (review[phase],)
+        }}
     if when is not None and (reference := case.get("contactSeconds")):
         relevant["timingErrorSeconds"] = round(max(reference[0] - when, when - reference[1], 0), 3)
     if when is not None and (reference := case.get("contactFrames")):
@@ -77,12 +84,19 @@ def summarize(results):
     passes = [row for row in results if row["group"] == "pass_pilot" and row["expected"] == "pass"]
     negatives = [row for row in results if row["group"] == "cross_control" or row["expected"] == "control"]
     shots = [row for row in results if row["group"] == "support_foot"]
+    estimated = [row for row in passes if row.get("outcome") == "contact_estimated"]
     counts = Counter("correct" if row.get("timingErrorSeconds") == 0 else "wrong_time" if row["status"] == 200 else "rejected"
-                     for row in passes)
+                     for row in passes if row not in estimated)
     false_scored = sum(row["techniqueIssued"] or row.get("drillIssued", False) for row in negatives)
-    return {"passTiming": dict(counts), "shotContactsInReference": sum(row.get("timingErrorFrames") == 0 for row in shots),
+    return {"passTiming": dict(counts), "estimatedPassContacts": len(estimated),
+            "estimatedPassContactsInReference": sum(row.get("timingErrorSeconds") == 0 for row in estimated),
+            "shotContactsInReference": sum(row.get("timingErrorFrames") == 0
+                                           and row.get("outcome") != "contact_estimated" for row in shots),
+            "estimatedShotContactsInReference": sum(row.get("timingErrorFrames") == 0
+                                                    and row.get("outcome") == "contact_estimated" for row in shots),
             "shotPracticeMeasurements": sum(bool(row.get("practiceMeasurement")) for row in shots),
             "falseScoresOnControls": false_scored,
+            "estimatedContactsOnControls": sum(row.get("outcome") == "contact_estimated" for row in negatives),
             "gatePassed": len(passes) == 10 and counts["correct"] >= 8 and false_scored == 0
             and all(row["status"] in {200, 422} for row in results)}
 

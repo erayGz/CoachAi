@@ -133,6 +133,7 @@ class ShotMeasurements(BaseModel):
     torsoTiltDegrees: float | None = Field(default=None, ge=0, le=180)
     followThroughTorsoLengths: float | None = None
     preContactSwingTorsoLengths: float | None = Field(default=None, ge=0)
+    stanceVerified: bool = Field(default=False, exclude=True)
 
 
 class ShotBallFlight(BaseModel):
@@ -148,6 +149,19 @@ class SupportFootPracticeMeasurement(BaseModel):
     videoFingerprint: str = Field(pattern=r"^[0-9a-f]{64}$")
 
 
+class KickReviewFrame(BaseModel):
+    frameIndex: int = Field(ge=0)
+    timeSeconds: float = Field(ge=0)
+    jpegBase64: str | None = None
+
+
+class KickFrameReview(BaseModel):
+    verification: Literal["verified", "frame_estimate"]
+    before: KickReviewFrame | None = None
+    contact: KickReviewFrame
+    departure: KickReviewFrame | None = None
+
+
 class ShootingContactResponse(BaseModel):
     outcome: Literal["contact_only"] = "contact_only"
     contactTimeSeconds: float = Field(ge=0)
@@ -155,6 +169,38 @@ class ShootingContactResponse(BaseModel):
     detail: str
     ballFlight: ShotBallFlight | None = None
     actionAssessment: Literal["ground_pass_like", "uncertain"] | None = None
+    frameReview: KickFrameReview | None = None
+
+
+class FirstTouchStance(BaseModel):
+    torsoLeanDegrees: float | None = Field(default=None, ge=0, le=90)
+    receivingKneeBendDegrees: float | None = Field(default=None, ge=0, le=180)
+    oppositeKneeBendDegrees: float | None = Field(default=None, ge=0, le=180)
+    feetSpacingTorsoLengths: float | None = Field(default=None, ge=0)
+    qualityScore: int | None = Field(default=None, ge=0, le=100)
+    feedback: str | None = None
+
+
+class FirstTouchResponse(BaseModel):
+    outcome: Literal["controlled", "directed", "redirected", "got_away", "unclear"]
+    receivingFoot: Literal["left", "right"]
+    contactTimeSeconds: float = Field(ge=0)
+    stance: FirstTouchStance
+    speedReductionPercent: int = Field(le=100)
+    ballSeparationTorsoLengths: float | None = Field(default=None, ge=0)
+    feedback: str
+    frameReview: KickFrameReview | None = None
+
+
+class EstimatedKickResponse(BaseModel):
+    outcome: Literal["contact_estimated"] = "contact_estimated"
+    contactTimeSeconds: float = Field(ge=0)
+    contactFrameIndex: int = Field(ge=0)
+    firstDepartureSeconds: float = Field(ge=0)
+    kickingFoot: Literal["left", "right"]
+    frameReview: KickFrameReview | None = None
+    detail: str = ("I tracked the ball moving away from a nearby foot and estimated when contact may have happened. "
+                   "I couldn't verify the contact frame well enough to score the technique.")
 
 
 class PassingTarget(BaseModel):
@@ -174,14 +220,33 @@ class PassingMetric(BaseModel):
     feedback: str
 
 
+class PassingBallFollowUp(BaseModel):
+    motion: Literal["descent", "possible_bounce"]
+    sampleCount: int = Field(ge=6)
+    observedSeconds: float = Field(gt=0)
+
+
 class PassingContactEvidence(BaseModel):
     contactTimeSeconds: float = Field(ge=0)
     contactFrameIndex: int = Field(ge=0)
     departureTimeSeconds: float = Field(ge=0)
     departureFrameIndex: int = Field(ge=0)
     kickingFoot: Literal["left", "right"]
+    contactVerified: bool = True
+    contactEvidence: Literal["neighboring_frames"] | None = None
+    frameReview: KickFrameReview | None = None
     ballFlight: ShotBallFlight | None = None
+    ballFollowUp: PassingBallFollowUp | None = None
+    departureTrace: tuple[tuple[float, tuple[float, float], float], ...] = Field(default=(), exclude=True)
+    passerReference: tuple[tuple[float, float], float] | None = Field(default=None, exclude=True)
+    releaseContactReviewed: bool = Field(default=False, exclude=True)
+    ballOcclusionBridged: bool = False
+    occludedSwingFoot: Literal["left", "right"] | None = Field(default=None, exclude=True)
+    occludedTrackedBallSamples: int = Field(default=0, exclude=True)
+    occludedContactWindowSeconds: tuple[float, float] | None = Field(default=None, exclude=True)
     passingMechanics: ShotMeasurements | None = None
+    torsoPoseVerified: bool = Field(default=False, exclude=True)
+    supportFootGapVerified: bool = Field(default=False, exclude=True)
     actionAssessment: Literal["ground_pass_like", "shot_like", "uncertain"] | None = None
     secondPlayerDetected: bool = False
     targetMarked: bool = False
@@ -223,10 +288,11 @@ class ShootingAnalysisResponse(BaseModel):
     drillName: Literal["Shooting Analysis"]
     overallScore: int | None = Field(default=None, ge=0, le=100)
     level: AnalysisLevel | None = None
-    techniqueScore: int = Field(ge=0, le=100)
+    techniqueScore: int | None = Field(ge=0, le=100)
     actionAssessment: Literal["shot_like"] | None = None
     ballOutcomeScore: int | None = Field(default=None, ge=0, le=100)
     ballFlight: ShotBallFlight | None = None
+    frameReview: KickFrameReview | None = None
     detectedShots: str
     videoQuality: VideoQuality
     analysisReliability: AnalysisReliability

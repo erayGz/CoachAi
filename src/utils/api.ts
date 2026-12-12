@@ -1,4 +1,4 @@
-import type { AnalysisResult, PassingResult, PassingTarget, ShotBallFlight } from "../types";
+import type { AnalysisResult, EstimatedKick, FirstTouchResult, KickFrameReview, PassingResult, PassingTarget, ShotBallFlight } from "../types";
 
 const env = import.meta.env as Record<string, string | undefined>;
 
@@ -9,19 +9,24 @@ export type ShootingContactResult = {
   contactTimeSeconds: number;
   kickingFoot: "left" | "right" | null;
   detail: string;
+  frameReview?: KickFrameReview | null;
   ballFlight?: ShotBallFlight | null;
   actionAssessment?: "ground_pass_like" | "uncertain" | null;
 };
 
-export async function analyzeShootingVideo(file: File): Promise<AnalysisResult | ShootingContactResult> {
-  return analyzeVideo<AnalysisResult | ShootingContactResult>("shooting", file);
+export async function analyzeShootingVideo(file: File): Promise<AnalysisResult | ShootingContactResult | EstimatedKick> {
+  return analyzeVideo<AnalysisResult | ShootingContactResult | EstimatedKick>("shooting", file);
 }
 
 export function analyzePassingVideo(file: File, target: PassingTarget | null, signal: AbortSignal) {
-  return analyzeVideo<PassingResult>("passing", file, target, signal);
+  return analyzeVideo<PassingResult | EstimatedKick>("passing", file, target, signal);
 }
 
-async function analyzeVideo<Result>(drill: "shooting" | "passing", file: File, target?: PassingTarget | null, signal?: AbortSignal): Promise<Result> {
+export function analyzeFirstTouchVideo(file: File, signal: AbortSignal) {
+  return analyzeVideo<FirstTouchResult>("first-touch", file, null, signal);
+}
+
+async function analyzeVideo<Result>(drill: "shooting" | "passing" | "first-touch", file: File, target?: PassingTarget | null, signal?: AbortSignal): Promise<Result> {
   const formData = new FormData();
   formData.append("file", file.type ? file : new Blob([file], { type: "video/octet-stream" }), file.name);
   if (target) {

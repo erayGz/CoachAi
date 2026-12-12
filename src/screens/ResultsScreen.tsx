@@ -1,10 +1,14 @@
+import { useState } from "react";
 import { Activity, Check, Info, Target, Upload, Zap } from "lucide-react";
 import { FieldGrid, ScoreRing, SubScoreCard } from "../components";
+import { KickFrameEvidence } from "../components/KickFrameEvidence";
 import { SupportFootPracticeCard } from "../components/SupportFootPracticeCard";
-import { practicePlans, shootingPracticePlan } from "../data/practicePlans";
+import { shootingPracticePlan } from "../data/practicePlans";
 import { formatShotAction, shotActionLooksLikely } from "../utils/analysisResult";
 import { getNextTrainingStep, getSkillNodeById } from "../utils/skillTree";
 import { getWeeklyTrainingPlan } from "../utils/trainingPlanStorage";
+import { addSupportFootToWeek } from "../utils/playerTraining";
+import { isSupportFootMeasurement } from "../utils/supportFootPractice";
 import { G } from "../utils/theme";
 import type {
   AnalysisLevel,
@@ -29,6 +33,7 @@ import type {
 } from "../types";
 
 export function ResultsScreen({ go, currentAnalysisSession, onClearSelectedVideo, onOpenPracticePlan }: AppScreenProps) {
+  const [focusError, setFocusError] = useState(false);
   const result = currentAnalysisSession?.result;
 
   if (currentAnalysisSession?.status !== "completed" || !result) {
@@ -41,12 +46,15 @@ export function ResultsScreen({ go, currentAnalysisSession, onClearSelectedVideo
   const metricCount = result.technicalBreakdown.length;
   const totalMetrics = result.techniqueMetricsTotal;
   const isPartial = totalMetrics != null && metricCount < totalMetrics;
-  const scoreLabel = result.overallScore === null ? "Technique Preview"
-    : isLimitedPreview ? "Preview Score" : isPartial ? "Partial Score" : "Overall Score";
   const shownScore = result.overallScore ?? result.techniqueScore;
+  const scoreLabel = shownScore == null ? "Technique Assessment"
+    : result.overallScore === null ? "Technique Preview"
+      : isLimitedPreview ? "Preview Score" : isPartial ? "Partial Score" : "Overall Score";
   const ballFlight = result.ballFlight;
   const weeklyPlan = getWeeklyTrainingPlan();
-  const practicePlan = shootingPracticePlan(result.mainFocus);
+  const practicePlan = isLimitedPreview || result.mainFocus === "Recording Clarity"
+    ? "first-shot" : shootingPracticePlan(result.mainFocus);
+  const baseline = !isLimitedPreview && isSupportFootMeasurement(result.supportFootPractice) ? result.supportFootPractice : null;
 
   return (
     <div className="flex flex-col h-full">
@@ -87,7 +95,11 @@ export function ResultsScreen({ go, currentAnalysisSession, onClearSelectedVideo
               <p className="text-[10px] tracking-widest uppercase mb-1" style={{ color: G.muted }}>
                 {scoreLabel}
               </p>
-              <ScoreRing score={shownScore} size={130} />
+              {shownScore == null ? (
+                <p className="text-sm font-bold" style={{ color: G.whiteDim }}>Score unavailable</p>
+              ) : (
+                <ScoreRing score={shownScore} size={130} />
+              )}
             </div>
             <div className="flex-1 grid grid-cols-2 gap-2">
               {isPartial || result.level === null ? (
@@ -134,7 +146,8 @@ export function ResultsScreen({ go, currentAnalysisSession, onClearSelectedVideo
             </div>
             <div>
               <p className="text-[10px] font-black tracking-widest uppercase" style={{ color: G.green }}>
-                {result.mainFocus === "No clear weakness" ? "Technique Assessment" : "Main Focus This Week"}
+                {result.mainFocus === "Recording Clarity" ? "Recording Guidance"
+                  : result.mainFocus === "No clear weakness" ? "Technique Assessment" : "Main Focus This Week"}
               </p>
               <p className="text-[22px] font-black uppercase mt-1 leading-none" style={{ color: G.white, fontFamily: "'Barlow Condensed', sans-serif" }}>
                 {result.mainFocus}
@@ -176,14 +189,6 @@ export function ResultsScreen({ go, currentAnalysisSession, onClearSelectedVideo
           <p className="text-[13px] leading-[1.65]" style={{ color: "#D4F5DC", fontFamily: "'DM Sans', sans-serif" }}>
             {result.aiCoachFeedback}
           </p>
-          {!isLimitedPreview && (
-            <div className="mt-3 flex flex-wrap gap-2">
-              <button type="button" className="rounded-lg px-3 py-2 text-xs font-bold" style={{ background: G.card, color: G.green }}
-                onClick={() => onOpenPracticePlan(practicePlan)}>{practicePlans[practicePlan].title}</button>
-              {practicePlan !== "wing-finishing" && <button type="button" className="rounded-lg px-3 py-2 text-xs font-bold"
-                style={{ background: G.card, color: G.green }} onClick={() => onOpenPracticePlan("wing-finishing")}>Practice shot placement</button>}
-            </div>
-          )}
           <div className="mt-3 pt-3 flex items-center gap-2" style={{ borderTop: `1px solid ${G.greenBorder}` }}>
             <Info size={12} color={G.green} opacity={0.6} />
             <p className="text-[10px]" style={{ color: `${G.green}88` }}>
@@ -191,6 +196,8 @@ export function ResultsScreen({ go, currentAnalysisSession, onClearSelectedVideo
             </p>
           </div>
         </div>
+
+        {result.frameReview && <KickFrameEvidence review={result.frameReview} />}
 
         {result.recommendedTraining.length > 0 && (
           <div className="rounded-2xl overflow-hidden" style={{ background: G.card, border: `1px solid ${G.border}` }}>
@@ -236,6 +243,22 @@ export function ResultsScreen({ go, currentAnalysisSession, onClearSelectedVideo
             Try Again
           </button>
         </div>
+        {baseline && (
+          <section className="space-y-2 rounded-2xl p-4" style={{ background: G.card, color: G.whiteDim }}>
+            <p className="text-sm">Use the support-foot measurement from this shot to set your training focus for this week.</p>
+            <button type="button" className="w-full rounded-xl px-4 py-3 text-sm font-bold"
+              style={{ background: G.green, color: G.bg }} onClick={() => {
+                if (addSupportFootToWeek(baseline)) onOpenPracticePlan("shooting-support-foot");
+                else setFocusError(true);
+              }}>Add to my week</button>
+            {focusError && <p className="text-sm" role="alert">Your training focus could not be saved in this browser.</p>}
+          </section>
+        )}
+        <button type="button" className="w-full rounded-2xl px-4 py-3 text-sm font-bold"
+          style={{ background: G.greenDim, color: G.green, border: `1px solid ${G.greenBorder}` }}
+          onClick={() => onOpenPracticePlan(practicePlan)}>
+          Improve your shooting · Training Sessions
+        </button>
       </div>
     </div>
   );
